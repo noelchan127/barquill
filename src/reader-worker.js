@@ -28,15 +28,26 @@ function upright({ data, w, h, rotation }, c) {
   return { image: new ImageData(new Uint8ClampedArray(out.buffer), W, H), toSource: (p) => ({ x: p.x + X, y: p.y + Y }) };
 }
 
+// A code that has passed twice is already in the list, so while it stays in view it need not be compared again.
+const passed = new Map();
+function checkOnce(image, corners, r, live) {
+  const key = r.format + '\n' + r.text, now = performance.now(), seen = passed.get(key);
+  if (live && seen && seen.times >= 2 && now - seen.at < 30000) return 'yes';
+  const result = barsAgree(image, corners, r.format, r.text, r.isInverted);
+  if (live && result === 'yes') { if (passed.size > 200) passed.clear(); passed.set(key, { times: seen && now - seen.at < 30000 ? seen.times + 1 : 1, at: now }); }
+  return result;
+}
+
 async function read(bitmap, crop, maxSide, options) {
+  const live = options === LIVE;
   const t = performance.now();
   const { image, toSource } = bitmap.data ? upright(bitmap, crop) : pixels(bitmap, crop, maxSide);
   const found = await readBarcodes(image, options);
   return {
     ms: performance.now() - t,
-    codes: found.filter((r) => r.isValid).map((r) => ({ r, corners: [r.position.topLeft, r.position.topRight, r.position.bottomRight, r.position.bottomLeft] }))
-      .filter(({ r, corners }) => barsAgree(image, corners, r.format, r.text, r.isInverted)).map(({ r, corners }) => ({
-      text: r.text, format: r.format, symbology: r.symbology, contentType: r.contentType, ecLevel: r.ecLevel,
+    codes: found.filter((r) => r.isValid).map((r) => { const corners = [r.position.topLeft, r.position.topRight, r.position.bottomRight, r.position.bottomLeft]; return { r, corners, checked: checkOnce(image, corners, r, live) }; })
+      .filter((c) => c.checked !== 'no').map(({ r, corners, checked }) => ({
+      checked, text: r.text, format: r.format, symbology: r.symbology, contentType: r.contentType, ecLevel: r.ecLevel,
       corners: corners.map(toSource),
     })),
   };

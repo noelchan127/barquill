@@ -1,0 +1,102 @@
+// Draws the bars a barcode should have, as 1s and 0s at STEP samples per thin bar, for checking what the engine read.
+export const STEP = 4;
+const L = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'];
+const PARITY = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'];
+const flip = (s) => s.replace(/./g, (c) => (c === '1' ? '0' : '1'));
+const R = L.map(flip), G = R.map((s) => [...s].reverse().join(''));
+const widen = (bits) => bits.replace(/./g, (c) => c.repeat(STEP));
+
+function retail(format, text) {
+  if ((format === 'EAN13' && /^\d{13}$/.test(text)) || (format === 'UPCA' && /^\d{12}$/.test(text))) {
+    const t = text.padStart(13, '0'), p = PARITY[t[0]];
+    return '101' + [...t.slice(1, 7)].map((d, i) => (p[i] === 'L' ? L : G)[d]).join('') + '01010' + [...t.slice(7)].map((d) => R[d]).join('') + '101';
+  }
+  if (format === 'EAN8' && /^\d{8}$/.test(text)) return '101' + [...text.slice(0, 4)].map((d) => L[d]).join('') + '01010' + [...text.slice(4)].map((d) => R[d]).join('') + '101';
+  // The engine gives UPC-E in its long form (EAN-13 digits); squeeze it back to the eight that are printed.
+  if (format === 'UPCE' && /^0?[01]\d{11}$/.test(text)) {
+    const t = text.slice(-12), maker = t.slice(1, 6), item = t.slice(6, 11);
+    const six = /[0-2]00$/.test(maker) && item.startsWith('00') ? maker.slice(0, 2) + item.slice(2) + maker[2] : maker.endsWith('00') && item.startsWith('000') ? maker.slice(0, 3) + item.slice(3) + '3' : maker.endsWith('0') && item.startsWith('0000') ? maker.slice(0, 4) + item[4] + '4' : /^0000[5-9]$/.test(item) ? maker + item[4] : null;
+    return six && retail('UPCE', t[0] + six + t[11]);
+  }
+  if (format === 'UPCE' && /^[01]\d{7}$/.test(text)) {
+    const p = ['GGGLLL', 'GGLGLL', 'GGLLGL', 'GGLLLG', 'GLGGLL', 'GLLGGL', 'GLLLGG', 'GLGLGL', 'GLGLLG', 'GLLGLG'][text[7]], even = text[0] === '0';
+    return '101' + [...text.slice(1, 7)].map((d, i) => ((p[i] === 'L') === even ? L : G)[d]).join('') + '010101';
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- thick-and-thin codes: w = thick, n = thin
+const THICK = [2, 2.25, 2.5, 2.75, 3]; // thick bars may be 2 to 3 times the thin ones
+const thickThin = (elements, ratio) => { let out = ''; [...elements].forEach((e, i) => { out += (i % 2 ? '0' : '1').repeat(Math.round((e === 'w' ? ratio : 1) * STEP)); }); return out; };
+const C39 = Object.fromEntries('0 nnnwwnwnn 1 wnnwnnnnw 2 nnwwnnnnw 3 wnwwnnnnn 4 nnnwwnnnw 5 wnnwwnnnn 6 nnwwwnnnn 7 nnnwnnwnw 8 wnnwnnwnn 9 nnwwnnwnn A wnnnnwnnw B nnwnnwnnw C wnwnnwnnn D nnnnwwnnw E wnnnwwnnn F nnwnwwnnn G nnnnnwwnw H wnnnnwwnn I nnwnnwwnn J nnnnwwwnn K wnnnnnnww L nnwnnnnww M wnwnnnnwn N nnnnwnnww O wnnnwnnwn P nnwnwnnwn Q nnnnnnwww R wnnnnnwwn S nnwnnnwwn T nnnnwnwwn U wwnnnnnnw V nwwnnnnnw W wwwnnnnnn X nwnnwnnnw Y wwnnwnnnn Z nwwnwnnnn - nwnnnnwnw . wwnnnnwnn $ nwnwnwnnn / nwnwnnnwn + nwnnnwnwn % nnnwnwnwn * nwnnwnwnn'.split(' ').reduce((a, x, i, all) => (i % 2 ? a : [...a, [x, all[i + 1]]]), []));
+C39[' '] = 'nwwnnnwnn';
+// Characters outside the basic set are written as a shift sign and a letter (Code 39 and Code 93 share the letters).
+function shifted(ch) {
+  const c = ch.charCodeAt(0);
+  if (c >= 97 && c <= 122) return '+' + ch.toUpperCase();
+  if (c >= 1 && c <= 26) return '$' + String.fromCharCode(64 + c);
+  if (c >= 33 && c <= 44) return '/' + String.fromCharCode(32 + c);
+  if (ch === ':') return '/Z';
+  if (ch === '/') return '/O';
+  if (c === 0) return '%U';
+  if (c >= 27 && c <= 31) return '%' + String.fromCharCode(c + 38);
+  if (c >= 59 && c <= 63) return '%' + String.fromCharCode(c + 11);
+  if (ch === '@') return '%V';
+  if (ch === '`') return '%W';
+  if (c >= 91 && c <= 95) return '%' + String.fromCharCode(c - 16);
+  if (c >= 123 && c <= 127) return '%' + String.fromCharCode(c - 43);
+  return null;
+}
+function code39(text) {
+  const plain = [...text].every((c) => C39[c] && c !== '*') ? [text] : [], full = [...text].map((c) => (/[0-9A-Z. -]/.test(c) ? c : shifted(c)));
+  if (full.every(Boolean) && full.join('') !== plain[0]) plain.push(full.join(''));
+  return plain.map((t) => [...`*${t}*`].map((c) => C39[c]).join('n'));
+}
+const CODABAR = Object.fromEntries([...'0123456789-$:/.+ABCD'].map((c, i) => [c, [0x03, 0x06, 0x09, 0x60, 0x12, 0x42, 0x21, 0x24, 0x30, 0x48, 0x0c, 0x18, 0x45, 0x51, 0x54, 0x15, 0x1a, 0x29, 0x0b, 0x0e][i].toString(2).padStart(7, '0').replace(/1/g, 'w').replace(/0/g, 'n')]));
+const ITF = ['nnwwn', 'wnnnw', 'nwnnw', 'wwnnn', 'nnwnw', 'wnwnn', 'nwwnn', 'nnnww', 'wnnwn', 'nwnwn'];
+
+// ---------------------------------------------------------------- Code 93 and Code 128
+const C93_SIGNS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%abcd*';
+const C93 = [0x114, 0x148, 0x144, 0x142, 0x128, 0x124, 0x122, 0x150, 0x112, 0x10a, 0x1a8, 0x1a4, 0x1a2, 0x194, 0x192, 0x18a, 0x168, 0x164, 0x162, 0x134, 0x11a, 0x158, 0x14c, 0x146, 0x12c, 0x116, 0x1b4, 0x1b2, 0x1ac, 0x1a6, 0x196, 0x19a, 0x16c, 0x166, 0x136, 0x13a, 0x12e, 0x1d4, 0x1d2, 0x1ca, 0x16e, 0x176, 0x1ae, 0x126, 0x1da, 0x1d6, 0x132, 0x15e];
+function code93(text) {
+  const signs = [...text].map((c) => (/[0-9A-Z. $/+%-]/.test(c) ? c : (shifted(c) || '?').replace(/^[$%/+]/, (s) => 'abcd'['$%/+'.indexOf(s)]))).join('');
+  const v = [...signs].map((c) => C93_SIGNS.indexOf(c));
+  if (v.includes(-1)) return [];
+  for (const most of [20, 15]) v.push(v.reduceRight((sum, x, i) => sum + x * (((v.length - 1 - i) % most) + 1), 0) % 47);
+  return [[47, ...v, 47].map((x) => C93[x].toString(2)).join('') + '1'];
+}
+const C128 = '212222222122222221121223121322131222122213122312132212221213221312231212112232122132122231113222123122123221223211221132221231213212223112312131311222321122321221312212322112322211212123212321232121111323131123131321112313132113132311211313231113231311112133112331132131113123113321133121313121211331231131213113213311213131311123311321331121312113312311332111314111221411431111111224111422121124121421141122141221112214112412122114122411142112142211241211221114413111241112134111111242121142121241114212124112124211411212421112421211212141214121412121111143111341131141114113114311411113411311113141114131311141411131211412211214211232'.match(/.{6}/g);
+const inSet = { A: (c) => (c < 96 ? (c < 32 ? c + 64 : c - 32) : -1), B: (c) => (c >= 32 && c < 128 ? c - 32 : -1) };
+// The same text can be written in several ways; these are the usual ones: shortest (with a spare digit first or last) and one set throughout.
+function code128(text) {
+  const codes = [...text].map((c) => c.charCodeAt(0)); if (!codes.length || codes.some((c) => c > 127)) return [];
+  const ways = new Map(), start = { A: 103, B: 104, C: 105 }, to = { A: 101, B: 100, C: 99 };
+  const run = (i) => { let n = 0; while (codes[i + n] >= 48 && codes[i + n] <= 57) n++; return n; };
+  for (const order of ['BA', 'AB']) for (const least of [2, 4, 5, 6, 999]) for (const spare of ['first', 'last']) {
+    let set = '', i = 0, ok = true; const out = [];
+    const go = (s) => { if (s !== set) { out.push(set ? to[s] : start[s]); set = s; } };
+    while (i < codes.length && ok) {
+      const n = run(i), whole = i === 0 && n === codes.length;
+      if (set === 'C' ? n >= 2 : (n >= least || (whole && n >= 2 && least < 999)) && (n % 2 === 0 || spare === 'last')) { go('C'); out.push((codes[i] - 48) * 10 + codes[i + 1] - 48); i += 2; continue; }
+      let s = set === 'A' || set === 'B' ? set : order[0];
+      if (inSet[s](codes[i]) < 0) s = s === 'A' ? 'B' : 'A';
+      if (!set || set === 'C') { const next = codes.slice(i).find((c) => c < 32 || c > 95); if (next !== undefined) s = next < 32 ? 'A' : 'B'; if (inSet[s](codes[i]) < 0) s = s === 'A' ? 'B' : 'A'; }
+      const v = inSet[s](codes[i]); if (v < 0) { ok = false; break; }
+      go(s); out.push(v); i++;
+    }
+    if (ok) ways.set(out.join(), out);
+  }
+  return [...ways.values()].map((o) => [...o, o.reduce((s, x, i) => s + x * (i || 1), 0) % 103].map((x) => [...C128[x]].map((w, k) => (k % 2 ? '0' : '1').repeat(w)).join('')).join('') + '1100011101011');
+}
+
+// Every way this text could be drawn, or an empty list if this kind is not covered.
+export function drawings(format, text) {
+  const fixed = retail(format, text);
+  if (fixed) return [widen(fixed)];
+  let elements = [];
+  if (/^Code39(Std|Ext)?$/.test(format)) elements = code39(text);
+  else if (format === 'Codabar' && /^[A-D][0-9$:/.+-]+[A-D]$/.test(text)) elements = [[...text].map((c) => CODABAR[c]).join('n')];
+  else if (/^ITF/.test(format) && /^(\d\d)+$/.test(text)) elements = ['nnnn' + text.match(/../g).map((p) => [...ITF[p[0]]].map((e, i) => e + ITF[p[1]][i]).join('')).join('') + 'wnn'];
+  if (elements.length) return elements.flatMap((e) => THICK.map((r) => thickThin(e, r)));
+  return (format === 'Code93' ? code93(text) : format === 'Code128' ? code128(text) : []).map(widen);
+}

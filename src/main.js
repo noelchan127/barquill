@@ -282,7 +282,7 @@ function itfUnsure(c) {
 function confirmLive(c) {
   const key = c.format + '\n' + c.text, now = performance.now(), seen = recent.get(key);
   recent.set(key, { at: now, count: seen && now - seen.at < 10000 ? seen.count + 1 : 1 });
-  if (recent.get(key).count >= (itfUnsure(c) ? 6 : /^(Code39|Codabar|Code93|ITF)/.test(c.format) ? 3 : 2)) add(c, 'Camera', seen && now - seen.at < 3000);
+  if (recent.get(key).count >= (itfUnsure(c) ? 4 : c.checked === 'yes' ? 2 : /^(Code|Codabar|ITF|PZN|DataBar|Telepen)/.test(c.format) ? 4 : 2)) add(c, 'Camera', seen && now - seen.at < 3000);
 }
 function draw(codes, part) {
   const dpr = devicePixelRatio || 1, w = video.clientWidth, h = video.clientHeight;
