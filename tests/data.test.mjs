@@ -27,4 +27,17 @@ test('barcode values', () => {
   assert.equal(VALUES.EAN13('931480708109').text, '9314807081096'); assert.match(VALUES.EAN13('9314807081095').error, /should be 6/); assert.equal(VALUES.UPCE('123456').text, '01234565'); assert.equal(VALUES.Codabar('40156').text, 'A40156B');
   assert.match(VALUES.ITF('123').error, /even/); assert.ok(VALUES.Code39('abc').error); assert.equal(VALUES.UPCA('01234567890').text, '012345678905');
 });
-test('spreadsheet', () => { fs.writeFileSync('/tmp/t.xlsx', spreadsheet('Codes', [['Text', 'When', 'Times'], ['0012345678905', new Date(2026, 11, 20, 9, 30), 2], ['=1+1 <&"', new Date(), 1]], [30, 18, 8])); });
+test('spreadsheet', () => {
+  const x = Buffer.from(spreadsheet('Codes', [['Text', 'When', 'Times'], ['0012345678905', new Date(2026, 11, 20, 9, 30), 2], ['=1+1 <&"', new Date(), 1], ['broken \ud83d pair, whole 👍', new Date(), 1]], [30, 18, 8])), text = x.toString('utf8');
+  assert.equal(x.subarray(0, 2).toString(), 'PK'); for (const part of ['[Content_Types].xml', 'xl/workbook.xml', 'xl/styles.xml', 'xl/worksheets/sheet1.xml']) assert.ok(text.includes(part), part);
+  assert.ok(text.includes('>0012345678905</t>')); assert.ok(text.includes('>=1+1 &lt;&amp;&quot;</t>')); assert.ok(text.includes('broken \ufffd pair, whole 👍')); assert.ok(!text.includes('<f>'));
+});
+test('awkward passwords, links and dates', () => {
+  for (const p of ['pass\\n1234', 'C:\\new\\N', '"secret123"', '"half1234', 'semi;co:lon,"x\\', '\\\\nnnnnnn']) { const r = describe(BUILD.wifi({ ssid: p, password: p, security: 'WPA' }).text); assert.deepEqual([r.title, r.act.password], [p, p]); }
+  assert.equal(describe('WIFI:S:"Net";P:"secret123";T:WPA;;').act.password, 'secret123'); const short = describe('WIFI:S:Net;P:short;T:WPA;;'); assert.equal(short.act, null); assert.match(short.note, /8 to 63/);
+  for (const n of ['C:\\new\\x', 'a\nb', 'x;y,z\\']) assert.equal(describe(BUILD.contact({ first: 'A', company: n.replace('\n', ' '), note: n }).text).act.note, n); assert.equal(describe(BUILD.contact({ first: 'A', company: 'x;y\\' }).text).act.company, 'x;y\\');
+  const link = (u) => BUILD.link({ url: u }).text; assert.deepEqual(['example.com:8080/a', 'localhost:3000', '192.168.1.1:8080', 'HTTP://x.com', 'spotify:track:123', 'example.com'].map(link), ['https://example.com:8080/a', 'http://localhost:3000', 'https://192.168.1.1:8080', 'HTTP://x.com', 'spotify:track:123', 'https://example.com']);
+  for (const u of ['javascript:alert(1)', 'JavaScript:x', 'data:text/html,x', 'file:///c:/x']) assert.ok(BUILD.link({ url: u }).error, u);
+  assert.ok(BUILD.event({ title: 'X', start: 'bad', allDay: true }).error); assert.ok(BUILD.event({ title: 'X', start: '2026-12-20', end: '2026-13-99', allDay: true }).error);
+  assert.equal(describe('sms:123?foo=1&body=Hi').act.body, 'Hi'); assert.equal(describe('sms:123&body=Hi').act.body, 'Hi'); assert.equal(describe('SMSTO:123:a=b&c').act.body, 'a=b&c'); assert.equal(describe('BQ-42', 'Code128').kind, 'barcode');
+});

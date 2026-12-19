@@ -9,7 +9,9 @@ const stamp = (ms) => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, '');
 export const BUILD = {
   link(f) {
     let u = t(f, 'url'); if (!u) return need('');
-    if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u;
+    // "example.com:8080" is a website with a port, not a link of the kind "example.com:".
+    if (/^localhost(:\d+)?([/?#]|$)/i.test(u)) u = 'http://' + u; else if (/^[^/?#:@\s]+\.[^/?#:@\s]+:\d+([/?#]|$)/.test(u) || !/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u;
+    if (/^(javascript|data|vbscript|file|blob|about):/i.test(u)) return need('That kind of link is blocked by phones and browsers, so it would not open. To store it anyway, use Text.');
     try { const x = new URL(u); if (/^https?:$/.test(x.protocol) && !/^localhost$|\./.test(x.hostname)) return need('That link looks incomplete. Check the website name.'); } catch { return need('That is not a working link. Check for spaces or missing parts.'); }
     return { text: u };
   },
@@ -42,6 +44,7 @@ export const BUILD = {
     const rows = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', `SUMMARY:${line(t(f, 'title'))}`], end = f.end || f.start;
     if (f.allDay) {
       const d = (s, more) => { const x = new Date(s.slice(0, 10) + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + more); return x.toISOString().slice(0, 10).replace(/-/g, ''); };
+      if ([f.start, end].some((s) => Number.isNaN(Date.parse(s.slice(0, 10) + 'T00:00:00Z')))) return need('Check the date.');
       if (end.slice(0, 10) < f.start.slice(0, 10)) return need('The event ends before it starts.');
       rows.push(`DTSTART;VALUE=DATE:${d(f.start, 0)}`, `DTEND;VALUE=DATE:${d(end, 1)}`);
     } else {

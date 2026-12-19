@@ -42,6 +42,15 @@ tap '#0*' || true; sleep 3; dump; shot colour
 echo "after the tap: $(adb shell dumpsys window | grep -E 'mCurrentFocus' | head -2 | tr '\n' ' ') $(grep -o 'text="[^"]\+"' results/ui.xml | head -30 | tr '\n' ' ')"
 grep -q -i 'package="[^"]*barquill[^"]*"[^>]*' results/ui.xml && grep -q -i -E 'text="(Set|Select colou?r|More|Cancel)"' results/ui.xml && { echo "::notice::ok Android: colour picker opens"; adb shell input keyevent 4; sleep 1; } || echo "::warning::Android: the colour picker did not open: $(grep -o 'text="[^"]*"' results/ui.xml | head -8 | tr '\n' ' ')"
 
+# The on-screen keyboard must push the page up, not cover it.
+bar() { grep -o 'text="Settings"[^>]*bounds="[^"]*"' results/ui.xml | tail -1 | grep -o '\]\[[0-9]*,[0-9]*\]' | tr -c '0-9\n' ' ' | awk '{print $2}'; }
+adb shell settings put secure show_ime_with_hard_keyboard 1; dump; low=$(bar)
+tap 'example.com' || true; for i in 1 2 3 4 5; do sleep 2; adb shell dumpsys input_method | grep -q 'mInputShown=true' && break; done; dump; high=$(bar); shot keyboard
+if adb shell dumpsys input_method | grep -q 'mInputShown=true'; then
+  [ -n "$high" ] && [ "$high" -lt $((low - 80)) ] && echo "::notice::ok Android: the keyboard does not cover the page (bar moved from $low to $high)" || { log; fail "The keyboard covers the page: bar at $low, then $high"; }
+  adb shell input keyevent 4; sleep 1
+else echo "::warning::Android: no on-screen keyboard came up, so nothing was checked"; fi
+adb shell settings put secure show_ime_with_hard_keyboard 0; sleep 1
 adb shell input keyevent 4; seen 'Camera on, looking for codes' || { log; fail "Back did not return to the camera"; }
 echo "::notice::ok Android: Back returns to the camera"
 

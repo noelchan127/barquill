@@ -77,7 +77,7 @@ final class NativeCamera {
     private String mainId, currentId;
     private final List<Lens> lenses = new ArrayList<>();
     private String lens = "";
-    private boolean wanted = true;
+    private boolean wanted = true, front;
 
     private byte[] frame;
     private int frameW, frameH, frameRotation;
@@ -124,6 +124,7 @@ final class NativeCamera {
         wanted = false;
         if (provider != null) provider.unbindAll();
         camera = null; currentId = null;
+        synchronized (frameLock) { frameLock.notifyAll(); } // nothing more to wait for
         if (!"denied".equals(state) && !"error".equals(state)) state = "paused";
         publish();
     }
@@ -147,7 +148,9 @@ final class NativeCamera {
         CameraManager manager = (CameraManager) activity.getSystemService(Context.CAMERA_SERVICE);
         StringBuilder about = new StringBuilder();
         List<CameraInfo> main = CameraSelector.DEFAULT_BACK_CAMERA.filter(provider.getAvailableCameraInfos());
-        if (main.isEmpty()) throw new IllegalStateException("no back camera");
+        front = main.isEmpty(); // some tablets and laptops
+        if (front) main = CameraSelector.DEFAULT_FRONT_CAMERA.filter(provider.getAvailableCameraInfos());
+        if (main.isEmpty()) throw new IllegalStateException("no camera");
         mainId = Camera2CameraInfo.from(main.get(0)).getCameraId();
         CameraCharacteristics mc = manager.getCameraCharacteristics(mainId);
         double mainReach = reach(mc);
@@ -258,6 +261,7 @@ final class NativeCamera {
     void rotated() {
         if (preview == null || view.getDisplay() == null) return;
         int r = view.getDisplay().getRotation();
+        if (r == preview.getTargetRotation() && r == analysis.getTargetRotation()) return;
         preview.setTargetRotation(r); analysis.setTargetRotation(r);
     }
 
@@ -279,7 +283,7 @@ final class NativeCamera {
     private void publish() {
         try {
             JSONObject o = new JSONObject();
-            o.put("state", state).put("error", error).put("info", info).put("firstPicture", firstPicture).put("lens", lens);
+            o.put("state", state).put("error", error).put("info", info).put("firstPicture", firstPicture).put("lens", lens).put("front", front);
             JSONArray a = new JSONArray();
             for (Lens l : lenses) a.put(l.label());
             o.put("lenses", a);

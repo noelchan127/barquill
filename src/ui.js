@@ -18,14 +18,19 @@ export function toast(text, action, run) {
 // Short tick for buttons, a stronger one for a scanned code. The phone's own touch-feedback setting still applies.
 export const buzz = (kind) => { if (host) host.haptic(kind); else if (navigator.vibrate) navigator.vibrate(kind === 'scan' ? 40 : 10); };
 
-export async function copy(text) {
-  try { if (host) host.copy(text); else await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast('Could not copy. Select the text and copy it yourself.'); }
+// secret: kept out of Android's clipboard preview.
+export async function copy(text, secret = false) {
+  try { if (host) host.copy(text, secret); else await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast('Could not copy. Select the text and copy it yourself.'); }
 }
 const base64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s); };
 const bytesOf = (data) => (typeof data === 'string' ? new TextEncoder().encode(data) : data);
+// Android reports back once its "Save to" screen is done with.
+let waiting = null;
+window.__saved = (ok) => { if (waiting) waiting(ok); waiting = null; };
+// Gives whether the file was really saved.
 export async function saveFile(name, type, data) {
   const bytes = bytesOf(data);
-  if (host) { host.saveFile(base64(bytes), name, type); return true; }
+  if (host) { window.__saved(false); return new Promise((r) => { waiting = r; host.saveFile(base64(bytes), name, type); }); }
   if (desk) {
     try { const done = await desk.invoke('save_file', bytes, { headers: { 'x-file-name': encodeURIComponent(name) } }); if (done) toast(`Saved as ${done}`); return !!done; } catch (e) { toast('Could not save: ' + e); return false; }
   }
@@ -34,9 +39,10 @@ export async function saveFile(name, type, data) {
 export const canShare = !!host || (!desk && !!navigator.share);
 export function shareText(text) { if (host) host.shareText(text); else navigator.share({ text }).catch(() => {}); }
 export async function shareImage(name, blob) {
-  if (host) { host.shareFile(base64(new Uint8Array(await blob.arrayBuffer())), name, blob.type); return; }
+  if (host) { host.shareFile(base64(new Uint8Array(await blob.arrayBuffer())), name, blob.type); return true; }
   const files = [new File([blob], name, { type: blob.type })];
-  if (navigator.canShare && navigator.canShare({ files })) navigator.share({ files }).catch(() => {}); else toast('Sharing pictures is not possible here. Save it instead.');
+  if (navigator.canShare && navigator.canShare({ files })) return navigator.share({ files }).then(() => true, () => false);
+  toast('Sharing pictures is not possible here. Save it instead.'); return false;
 }
 
 // Hands over to another app, which always shows its own screen first; nothing is sent, dialled or saved from here.
@@ -53,4 +59,4 @@ export function act(a, text) {
 }
 // What the main button says where there is no phone to hand over to.
 export const actLabel = (a) => (host ? a.label : { contact: 'Save contact file', event: 'Save calendar file' }[a.type] || a.label);
-export const canAct = (a) => !!a && (host || a.type !== 'wifi');
+export const canAct = (a) => !!a && (a.type !== 'wifi' || (!!host && (!host.canJoinWifi || host.canJoinWifi())));

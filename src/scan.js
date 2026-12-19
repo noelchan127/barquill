@@ -8,16 +8,28 @@ let app; // { history, saving() }
 
 // ---------------------------------------------------------------- engine (worker)
 let worker, seq = 0;
-export function ask(message, transfer) {
+// Waits for the engine if it is still starting.
+let started;
+export async function ask(message, transfer) {
+  if (message.type !== 'init' && !state.engine) await started;
   return new Promise((resolve, reject) => { const id = ++seq; state.pending.set(id, { resolve, reject }); worker.postMessage({ id, ...message }, transfer || []); });
 }
-export async function startEngine() {
-  worker = new Worker(URL.createObjectURL(new Blob([$('w-reader').textContent], { type: 'text/javascript' })));
-  worker.onmessage = ({ data }) => { const p = state.pending.get(data.id); state.pending.delete(data.id); if (p) data.ok ? p.resolve(data) : p.reject(new Error(data.error)); };
+export function startEngine() { started = boot(); return started; }
+// If the engine breaks down (out of memory, say), whatever waited for it fails and a fresh one is started.
+let restarts = 0;
+function brokeDown(why) {
+  const lost = [...state.pending.values()]; state.pending.clear(); state.engine = false; worker.terminate(); state.error = 'Engine restarted: ' + why;
+  if (restarts++ < 5) startEngine().catch((e) => { state.error = String(e.message || e); }); else started = Promise.reject(new Error(why));
+  started.catch(() => {}); lost.forEach((p) => p.reject(new Error(why)));
+}
+async function boot() {
+  const url = URL.createObjectURL(new Blob([$('w-reader').textContent], { type: 'text/javascript' })), mine = worker = state.worker = new Worker(url);
+  worker.onerror = (e) => { if (mine === worker) brokeDown(e.message || 'unknown'); };
+  worker.onmessage = ({ data }) => { const p = state.pending.get(data.id); state.pending.delete(data.id); if (p) data.ok ? p.resolve(data) : p.reject(new Error(data.error)); if (data.broken && mine === worker) brokeDown(data.error); };
   const zipped = Uint8Array.from(atob($('wasm').textContent), (c) => c.charCodeAt(0));
   const wasm = await new Response(new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   await ask({ type: 'init', wasm }, [wasm]);
-  state.engine = true; state.readyAfter = native && host.sinceStart ? host.sinceStart() : Math.round(performance.now());
+  URL.revokeObjectURL(url); state.engine = true; if (!state.readyAfter) state.readyAfter = native && host.sinceStart ? host.sinceStart() : Math.round(performance.now());
 }
 
 // ---------------------------------------------------------------- camera on and off
@@ -97,6 +109,7 @@ let nativeLoop = false;
 const lensName = (n) => (parseFloat(n) < 0.95 ? 'Wide' : parseFloat(n) < 1.5 ? 'Main' : 'Telephoto');
 function cameraChanged() {
   const c = state.native = JSON.parse(host.cameraState());
+  overlay.style.transform = c.front ? 'scaleX(-1)' : ''; // a front camera is shown as a mirror
   state.error = c.error || state.error; setRunning(state.wanted && c.state === 'running');
   message({ running: '', paused: '', starting: 'Starting the camera…', denied: 'Barquill may not use the camera. Allow it to scan live, or scan a photo instead.' }[c.state] ?? 'The camera could not start. Try again, or scan a photo instead.', !/starting|running|paused/.test(c.state));
   $('torch').hidden = !c.torch; $('torch').setAttribute('aria-pressed', String(!!c.torchOn));
@@ -119,7 +132,7 @@ function nativeGestures() {
   new ResizeObserver(placePicture).observe($('stage')); addEventListener('resize', placePicture);
   let pinch = null;
   const stage = $('stage'), gap = (e) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-  stage.addEventListener('touchstart', (e) => { pinch = e.touches.length === 2 ? { gap: gap(e), zoom: state.native.zoom } : null; }, { passive: true });
+  stage.addEventListener('touchstart', (e) => { pinch = e.touches.length === 2 && state.native && state.native.zoom ? { gap: gap(e), zoom: state.native.zoom } : null; }, { passive: true });
   stage.addEventListener('touchmove', (e) => {
     if (!pinch || e.touches.length !== 2) return;
     const c = state.native, z = Math.min(Math.min(c.maxZoom, 10), Math.max(c.minZoom, pinch.zoom * gap(e) / pinch.gap));

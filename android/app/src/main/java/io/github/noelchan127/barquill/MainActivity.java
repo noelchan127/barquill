@@ -16,7 +16,9 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
+import android.hardware.display.DisplayManager;
 import android.os.Bundle;
+import android.os.PersistableBundle;
 import android.util.Base64;
 import android.view.HapticFeedbackConstants;
 import android.view.ViewGroup;
@@ -116,12 +118,16 @@ public class MainActivity extends ComponentActivity {
         Uri to = result.getData() == null ? null : result.getData().getData();
         byte[] bytes = toSave;
         toSave = null;
-        if (result.getResultCode() != RESULT_OK || to == null || bytes == null) return;
+        if (result.getResultCode() != RESULT_OK || to == null || bytes == null) { saved(false); return; }
         try (OutputStream out = getContentResolver().openOutputStream(to, "wt")) {
             out.write(bytes);
-            say("Saved");
-        } catch (Exception e) { say("Could not save: " + e.getMessage()); }
+        } catch (Exception e) { say("Could not save: " + e.getMessage()); saved(false); return; }
+        say("Saved");
+        saved(true);
     }
+
+    /** Tells the page how saving went, so that a cancelled save does not count. */
+    private void saved(boolean ok) { runOnUiThread(() -> web.evaluateJavascript("window.__saved && window.__saved(" + ok + ")", null)); }
 
     private void say(String text) { runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_SHORT).show()); }
 
@@ -150,7 +156,8 @@ public class MainActivity extends ComponentActivity {
             synchronized (opened) { u = opened.get(Integer.parseInt(path)); }
             // Only content the sharing app offers, never a path into this app's own files.
             if (!"content".equals(u.getScheme())) return null;
-            return new WebResourceResponse(getContentResolver().getType(u), null, getContentResolver().openInputStream(u));
+            String type = getContentResolver().getType(u);
+            return new WebResourceResponse(type == null ? "application/octet-stream" : type, null, getContentResolver().openInputStream(u));
         } catch (Exception e) { return null; }
     }
 
@@ -188,7 +195,9 @@ public class MainActivity extends ComponentActivity {
         setContentView(root);
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            // The on-screen keyboard takes its space from the page too; otherwise it would cover the box being typed in.
+            int keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+            v.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboard));
             return WindowInsetsCompat.CONSUMED;
         });
 
@@ -259,6 +268,19 @@ public class MainActivity extends ComponentActivity {
     @Override
     public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); picture.post(camera::rotated); }
 
+    // Turning the phone from one side straight to the other changes no configuration, so the display is watched as well.
+    private final DisplayManager.DisplayListener turned = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int id) { }
+        @Override public void onDisplayRemoved(int id) { }
+        @Override public void onDisplayChanged(int id) { camera.rotated(); }
+    };
+
+    @Override
+    protected void onStart() { super.onStart(); getSystemService(DisplayManager.class).registerDisplayListener(turned, null); }
+
+    @Override
+    protected void onStop() { super.onStop(); getSystemService(DisplayManager.class).unregisterDisplayListener(turned); }
+
     @Override
     protected void onPause() { super.onPause(); web.onPause(); }
 
@@ -301,12 +323,13 @@ public class MainActivity extends ComponentActivity {
 
         @JavascriptInterface
         public void saveFile(String base64, String name, String type) {
-            byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+            byte[] bytes;
+            try { bytes = Base64.decode(base64, Base64.DEFAULT); } catch (IllegalArgumentException e) { say("Could not save"); saved(false); return; }
             runOnUiThread(() -> {
                 toSave = bytes;
                 try {
                     saveAs.launch(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, safeName(name)));
-                } catch (ActivityNotFoundException e) { toSave = null; say("No app on this phone can save files"); }
+                } catch (ActivityNotFoundException e) { toSave = null; say("No app on this phone can save files"); saved(false); }
             });
         }
 
@@ -353,9 +376,18 @@ public class MainActivity extends ComponentActivity {
         public void focus(float x, float y) { runOnUiThread(() -> camera.focus(x, y)); }
 
         @JavascriptInterface
-        public void copy(String text) {
-            runOnUiThread(() -> ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Barquill", text)));
+        public void copy(String text, boolean secret) {
+            ClipData clip = ClipData.newPlainText("Barquill", text);
+            if (secret) { // a password or key: Android then leaves it out of the preview it shows on copying
+                PersistableBundle extras = new PersistableBundle();
+                extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+                clip.getDescription().setExtras(extras);
+            }
+            runOnUiThread(() -> ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(clip));
         }
+
+        @JavascriptInterface
+        public boolean canJoinWifi() { return Build.VERSION.SDK_INT >= 30; }
 
         @JavascriptInterface
         public void haptic(String kind) {

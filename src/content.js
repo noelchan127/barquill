@@ -2,7 +2,10 @@
 // Result: { kind, label, title, lines: [[name, value, secret?]], note?, act?: { type, label, ...data } }
 // Nothing here acts by itself; anything not clearly recognised stays plain text.
 
-const unescape = (s) => s.replace(/\\([nN])/g, '\n').replace(/\\(.)/g, '$1');
+// In one pass, so that an escaped backslash followed by an n stays that. Wi-Fi has no line breaks: there \n is just an n.
+const unescape = (s) => s.replace(/\\(.)/gs, (_, c) => (c === 'n' || c === 'N' ? '\n' : c));
+const literal = (s) => s.replace(/\\(.)/gs, '$1');
+const split = (s, at) => { const out = ['']; for (const m of s.matchAll(/\\.|[^]/gs)) if (m[0] === at) out.push(''); else out[out.length - 1] += m[0]; return out; };
 const decode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 const keep = (lines) => lines.filter((l) => l[1]);
 
@@ -16,15 +19,18 @@ const one = (fields, key) => { const f = fields.find((x) => x[0] === key); retur
 const all = (fields, key) => fields.filter((x) => x[0] === key).map((x) => unescape(x[1])).filter(Boolean);
 
 function wifi(text) {
-  const f = semicolonFields(text.slice(5)), ssid = one(f, 'S').replace(/^"(.*)"$/s, '$1');
+  // Quotes round a value are packing, unless they are escaped: then they belong to it.
+  const f = semicolonFields(text.slice(5)), plain = (key) => { const raw = (f.find((x) => x[0] === key) || ['', ''])[1], q = /^"((?:\\.|[^\\])*)"$/s.exec(raw); return literal(q ? q[1] : raw); }, ssid = plain('S');
   if (!ssid) return null;
-  const password = one(f, 'P').replace(/^"(.*)"$/s, '$1'), raw = (one(f, 'T') || (password ? 'WPA' : 'nopass')).toUpperCase();
+  const password = plain('P'), raw = (one(f, 'T') || (password ? 'WPA' : 'nopass')).toUpperCase();
   const security = /^(NOPASS|OPEN)?$/.test(raw) ? 'open' : /SAE|WPA3/.test(raw) ? 'sae' : /WEP/.test(raw) ? 'wep' : /EAP/.test(raw) ? 'eap' : 'wpa';
-  const hidden = /^(true|1|yes)$/i.test(one(f, 'H'));
+  const hidden = /^(true|1|yes)$/i.test(one(f, 'H')), odd = (security === 'wpa' && !/^([\x20-\x7e]{8,63}|[0-9a-f]{64})$/i.test(password)) || (security === 'sae' && !password);
+  const joinable = security === 'open' || (!odd && /^[\x20-\x7e]{1,63}$/.test(password)); // what Android accepts
   return {
     kind: 'wifi', label: 'Wi-Fi', title: ssid,
     lines: keep([['Security', { open: 'None (open network)', sae: 'WPA3', wep: 'WEP (old and weak)', eap: 'Work or school sign-in', wpa: 'WPA/WPA2' }[security]], ['Password', password, true], ['Hidden network', hidden ? 'Yes' : '']]),
-    act: security === 'wep' || security === 'eap' ? null : { type: 'wifi', label: 'Join', ssid, password, security, hidden },
+    note: odd ? 'Wi-Fi passwords have 8 to 63 plain characters, so this code may be wrong.' : '',
+    act: security === 'wep' || security === 'eap' || !joinable ? null : { type: 'wifi', label: 'Join', ssid, password, security, hidden },
   };
 }
 
@@ -51,7 +57,7 @@ function contentLines(text) {
     return { name: m[1].toUpperCase(), params, value };
   }).filter(Boolean);
 }
-const pieces = (value) => value.split(/(?<!\\);/).map((x) => unescape(x).trim());
+const pieces = (value) => split(value, ';').map((x) => unescape(x).trim());
 
 function contactResult(c) {
   if (!c.name && !c.phones.length && !c.emails.length && !c.company) return null;
@@ -66,12 +72,12 @@ function vcard(text) {
   const n = pieces(get('N'));
   return contactResult({
     name: unescape(get('FN')).trim() || [n[3], n[1], n[2], n[0], n[4]].filter(Boolean).join(' '), company: pieces(get('ORG')).filter(Boolean).join(', '), job: unescape(get('TITLE')),
-    phones: many('TEL'), emails: many('EMAIL'), sites: many('URL'), address: pieces(get('ADR')).filter(Boolean).join(', '), birthday: get('BDAY'), note: unescape(get('NOTE')),
+    phones: many('TEL'), emails: many('EMAIL'), sites: many('URL'), address: pieces(get('ADR')).filter(Boolean).join(', '), birthday: get('BDAY'), note: unescape(get('NOTE')), first: n[1] || '', last: n[0] || '',
   });
 }
 function mecard(text) {
-  const f = semicolonFields(text.slice(7)), raw = (f.find((x) => x[0] === 'N') || ['', ''])[1].split(/(?<!\\),/).map((x) => unescape(x).trim());
-  return contactResult({ name: raw.length > 1 ? [raw[1], raw[0]].filter(Boolean).join(' ') : raw[0], company: one(f, 'ORG'), job: one(f, 'TITLE'), phones: all(f, 'TEL'), emails: all(f, 'EMAIL'), sites: all(f, 'URL'), address: one(f, 'ADR').split(',').map((x) => x.trim()).filter(Boolean).join(', '), birthday: one(f, 'BDAY'), note: one(f, 'NOTE') });
+  const f = semicolonFields(text.slice(7)), raw = (f.find((x) => x[0] === 'N') || ['', ''])[1]; const named = split(raw, ',').map((x) => unescape(x).trim());
+  return contactResult({ name: named.length > 1 ? [named[1], named[0]].filter(Boolean).join(' ') : named[0], company: one(f, 'ORG'), job: one(f, 'TITLE'), phones: all(f, 'TEL'), emails: all(f, 'EMAIL'), sites: all(f, 'URL'), address: one(f, 'ADR').split(',').map((x) => x.trim()).filter(Boolean).join(', '), birthday: one(f, 'BDAY'), note: one(f, 'NOTE') });
 }
 
 // Calendar time to milliseconds. "Z" is UTC, a named zone is looked up, anything else is the phone's own time.
@@ -141,7 +147,7 @@ function recognise(text) {
   if (/^matmsg:/i.test(text)) { const f = semicolonFields(text.slice(7)); return email(one(f, 'TO'), one(f, 'SUB'), one(f, 'BODY')); }
   if ((m = /^mailto:([^?]*)(?:\?(.*))?$/is.exec(text))) { const q = query(m[2]); return email(decode(m[1]) || q.to, q.subject, q.body); }
   if ((m = /^tel:(.+)$/i.exec(text))) { const n = decode(m[1]); return /^[+\d*#(][\d\s().*#,;+-]*$/.test(n) ? { kind: 'phone', label: 'Phone number', title: n, lines: [], act: { type: 'phone', label: 'Call', number: n } } : null; }
-  if ((m = /^(?:sms|smsto|mms|mmsto):([+\d\s().-]+)(?:[:?](.*))?$/is.exec(text))) { const body = /^body=/i.test(m[2] || '') ? query(m[2]).body : m[2] || ''; return { kind: 'sms', label: 'Text message', title: m[1].trim(), lines: keep([['Message', body]]), act: { type: 'sms', label: 'Write message', number: m[1].trim(), body } }; }
+  if ((m = /^(?:sms|smsto|mms|mmsto):([+\d\s().-]+)(?:([:?&])(.*))?$/is.exec(text))) { const tail = m[3] || '', body = m[2] === ':' || !tail.includes('=') ? tail : query(tail).body || ''; return { kind: 'sms', label: 'Text message', title: m[1].trim(), lines: keep([['Message', body]]), act: { type: 'sms', label: 'Write message', number: m[1].trim(), body } }; }
   if ((m = /^geo:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)[^?]*(?:\?(.*))?$/i.exec(text))) {
     if (Math.abs(m[1]) > 90 || Math.abs(m[2]) > 180) return null;
     const place = (query(m[3]).q || '').replace(/\+/g, ' ');
@@ -158,5 +164,6 @@ export function describe(text, format = '') {
   try { r = recognise(t); } catch { /* badly made code: show it as it is */ }
   if (r) return { ...r, title: r.title.trim(), act: r.act || null };
   if (/^(EAN|UPC|ISBN)/.test(format)) return { kind: 'product', label: /^97[89]/.test(t) ? 'Book number (ISBN)' : 'Product number', title: t, lines: [], act: null };
+  if (/^(Code|Codabar|ITF|PZN|DataBar|Telepen|DXFilm)/.test(format)) return { kind: 'barcode', label: 'Barcode', title: text, lines: [], act: null };
   return { kind: 'text', label: 'Text', title: text, lines: [], act: null };
 }

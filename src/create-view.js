@@ -1,15 +1,16 @@
 // The Create screen: a form for what the code should hold, how it looks, and whether it will scan.
-import { $, el, button, toast, saveFile, shareImage, canShare, host, load, save } from './ui.js';
-import { BUILD, VALUES } from './payload.js';
+import { $, el, button, toast, saveFile, shareImage, canShare, host } from './ui.js';
+import { BUILD, VALUES, widenUpcE } from './payload.js';
 import { layout, toSvg, toCanvas, contrast, brightness } from './draw.js';
 import { ask } from './scan.js';
+import { describe } from './content.js';
 import { formatName } from './result.js';
 
 const F = (key, label, more = {}) => ({ key, label, ...more });
 const KINDS = {
   link: ['Link', 'link', [F('url', 'Web address', { mode: 'url', hint: 'example.com' })]],
   text: ['Text', 'text', [F('text', 'Text', { area: 4 })]],
-  wifi: ['Wi-Fi', 'wifi', [F('ssid', 'Network name'), F('password', 'Password', { off: (f) => f.security === 'nopass' }), F('security', 'Security', { options: [['WPA', 'WPA, WPA2 or WPA3 (usual)'], ['WEP', 'WEP (very old)'], ['nopass', 'None']] }), F('hidden', 'The network name is hidden', { tick: true })]],
+  wifi: ['Wi-Fi', 'wifi', [F('ssid', 'Network name'), F('password', 'Password', { off: (f) => f.security === 'nopass' }), F('security', 'Security', { options: [['WPA', 'WPA, WPA2 or WPA3 (usual)'], ['SAE', 'WPA3 only'], ['WEP', 'WEP (very old)'], ['nopass', 'None']] }), F('hidden', 'The network name is hidden', { tick: true })]],
   contact: ['Contact', 'person', [F('first', 'First name', { half: true }), F('last', 'Last name', { half: true }), F('phone', 'Mobile', { mode: 'tel', half: true }), F('phone2', 'Work phone', { mode: 'tel', half: true }), F('email', 'Email', { mode: 'email' }), F('company', 'Company', { half: true }), F('job', 'Job title', { half: true }), F('site', 'Website', { mode: 'url' }), F('address', 'Address'), F('note', 'Note')]],
   email: ['Email', 'mail', [F('to', 'To', { mode: 'email' }), F('subject', 'Subject'), F('body', 'Message', { area: 3 })]],
   phone: ['Phone', 'phone', [F('number', 'Phone number', { mode: 'tel' })]],
@@ -95,7 +96,7 @@ function spoil(src, scale, blur, dim, tilt = 0) {
 const digits = (s) => s.replace(/\D/g, '');
 function same(c) {
   if (c.text === made.text) return true;
-  if (made.format === 'UPCA') return digits(c.text) === '0' + made.text; if (made.format === 'UPCE') return c.format === 'UPCE';
+  if (made.format === 'UPCA') return digits(c.text) === '0' + made.text; if (made.format === 'UPCE') return digits(c.text) === '0' + widenUpcE(made.text) + made.text[7]; // read back in its long form
   return c.text.replace(/\r\n/g, '\n') === made.text.replace(/\r\n/g, '\n');
 }
 async function check(mine) {
@@ -130,7 +131,7 @@ const remember = () => { if (app.saving()) app.history.add({ text: made.text, fo
 async function savePng() { if (!model) return; const b = await png(); if (await saveFile(fileName('png'), 'image/png', new Uint8Array(await b.arrayBuffer()))) remember(); }
 async function saveSvg() { if (!model) return; if (await saveFile(fileName('svg'), 'image/svg+xml', toSvg(model, cellMm()))) remember(); }
 async function copyPicture() { if (!model) return; try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': png() })]); toast('Picture copied'); remember(); } catch { toast('Could not copy the picture. Save it instead.'); } }
-async function sharePicture() { if (!model) return; await shareImage(fileName('png'), await png()); remember(); }
+async function sharePicture() { if (!model) return; if (await shareImage(fileName('png'), await png())) remember(); }
 
 async function addLogo(file) {
   try {
@@ -139,14 +140,27 @@ async function addLogo(file) {
     logo = { image: c, data: c.toDataURL('image/png') }; options(); change();
   } catch { toast('That picture could not be opened. Try a PNG or JPG.'); }
 }
+// The form that holds this content, if filling it in gives the same code again; otherwise it is edited as plain text, so
+// that nothing in it is lost.
+const day = (ms) => new Date(ms).toISOString().slice(0, 10), minute = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+const REFILL = {
+  link: (a, text) => ({ url: text }), phone: (a) => ({ number: a.number }), sms: (a) => ({ number: a.number, body: a.body }), email: (a) => ({ to: a.to, subject: a.subject, body: a.body }), place: (a) => ({ lat: a.lat, lon: a.lon, name: a.place }),
+  wifi: (a) => ({ ssid: a.ssid, password: a.password, security: { open: 'nopass', sae: 'SAE' }[a.security] || 'WPA', hidden: a.hidden }),
+  contact: (a) => ({ first: a.first, last: a.last, phone: a.phones[0], phone2: a.phones[1], email: a.emails[0], company: a.company, job: a.job, site: a.sites[0], address: a.address, note: a.note }),
+  event: (a) => ({ title: a.title, place: a.place, details: a.details, allDay: a.allDay, start: a.allDay ? day(a.start) : minute(a.start), end: a.allDay ? day(a.end - 86400000) : minute(a.end) }),
+};
+function refill(text) {
+  const i = describe(text), to = REFILL[i.kind]; if (!to || !i.act) return null;
+  try { const v = to(i.act, text), r = BUILD[i.kind](v), exact = i.kind === 'contact' || i.kind === 'event'; return r.text && (r.text === text || (!exact && JSON.stringify(describe(r.text)) === JSON.stringify(i))) ? [i.kind, v] : null; } catch { return null; }
+}
 // From History: the same content again, in the same kind of code where it can be made.
 export function fill(x) {
   const line = LINEAR.find((l) => l[0] === x.format), sq = SQUARE.find((l) => l[0] === x.format); kind = line ? 'barcode' : 'text';
   // A scanned UPC-E comes as the UPC-A it stands for.
-  if (line) { const long = x.format === 'UPCE' && x.text.length > 8; linear = long ? 'UPCA' : x.format; values.barcode = { value: long ? x.text.slice(-12) : x.text }; } else { square = sq ? x.format : 'QRCode'; values.text = { text: x.text }; }
+  if (line) { const long = x.format === 'UPCE' && x.text.length > 8; linear = long ? 'UPCA' : x.format; values.barcode = { value: long ? x.text.slice(-12) : x.text }; } else { square = sq ? x.format : 'QRCode'; const r = refill(x.text); if (r) { [kind] = r; values[kind] = r[1]; } else values.text = { text: x.text }; }
   form(); make(); if (!line && !sq) toast(`Barquill cannot make ${formatName(x.format)}, so this is a QR code with the same content`);
 }
-export function enter() { if (!$('kinds').children.length) form(); change(); }
+export function enter() { if (!$('kinds').children.length) { form(); change(); } }
 export function setUp(shared) {
   app = shared;
   $('format').onchange = () => { if (kind === 'barcode') linear = $('format').value; else square = $('format').value; options(); change(); };

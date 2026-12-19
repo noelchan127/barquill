@@ -1,5 +1,5 @@
 /* Barquill. Copyright (C) 2026 Noel Chan. GNU GPL v3 or later; see LICENSE. */
-import { $, buzz, button, copy, desk, host, load, native, save, saveFile, toast } from './ui.js';
+import { $, buzz, copy, desk, host, load, native, save, saveFile, toast } from './ui.js';
 import { History, database } from './store.js';
 import * as scan from './scan.js';
 import * as historyView from './history-view.js';
@@ -23,6 +23,9 @@ for (const s of ['scan', 'create', 'history', 'settings']) $('to-' + s).onclick 
 // The phone's Back button: close what is open, then return to Scan, then leave the app.
 window.__back = () => { if ($('clearAsk').open) { $('clearAsk').close(); return '1'; } if (historyView.back()) return '1'; if (screen !== 'scan') { go('scan'); return '1'; } return scan.closeCard() ? '1' : ''; };
 document.addEventListener('click', (e) => { if (e.isTrusted && e.target.closest('button,select,input[type=checkbox]')) buzz('tap'); }, true);
+
+// The on-screen keyboard makes the page shorter: keep the box being typed in visible.
+addEventListener('resize', () => { const a = document.activeElement; if (a && a.matches('textarea,input') && a.offsetParent) a.scrollIntoView({ block: 'nearest' }); });
 
 // ---------------------------------------------------------------- theme
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');

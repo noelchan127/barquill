@@ -1,5 +1,6 @@
 // Smoke test for the Windows app: scans a picture, makes a code, checks links, and that the history survives a restart.
-// Usage: node windows.mjs <exe> <test sheet.png> <out folder> <label>. Driven through WebView2's debugging port (tests only).
+// Usage: node windows.mjs <exe> <test sheet.png> <out folder> <label>. WebView2's own
+// environment variable switches on its debugging port, so the app needs no test-only code and is tested exactly as it ships.
 import { chromium } from 'playwright-core';
 import { spawn, execSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -12,7 +13,7 @@ const check = (ok, text) => { console.log(`${ok ? '::notice::ok' : '::error::FAI
 const running = () => { try { return execSync(`tasklist /FI "IMAGENAME eq ${name}" /FO CSV /NH`).toString().includes(name); } catch { return false; } };
 async function stop() { for (let i = 0; i < 40 && running(); i++) { try { execSync(`taskkill /F /T /IM "${name}"`, { stdio: 'ignore' }); } catch { /* gone */ } await wait(500); } }
 async function start() {
-  const began = Date.now(); spawn(exe, [], { env: { ...process.env, BARQUILL_TEST_DEVTOOLS_PORT: String(PORT) }, detached: true, stdio: 'ignore' }).unref();
+  const began = Date.now(); spawn(exe, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` }, detached: true, stdio: 'ignore' }).unref();
   for (let i = 0; i < 120; i++) {
     try {
       const browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`), page = browser.contexts().flatMap((c) => c.pages()).find((p) => /tauri\.localhost/.test(p.url()));

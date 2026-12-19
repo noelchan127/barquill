@@ -44,7 +44,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with: { name: web, path: web-dist }
       # The same temporary key each time, so a new test build installs over the last one.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with: { path: test-key.jks, key: test-signing-key-v2 }
       - run: |
           [ -f test-key.jks ] || keytool -genkeypair -keystore test-key.jks -storepass barquilltest -keypass barquilltest -alias test -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Barquill test builds"

@@ -75,7 +75,7 @@ self.onmessage = async ({ data }) => {
       self.postMessage({ id, ok: true, codes: found.filter((r) => r.isValid).map((r) => ({ text: r.text, format: r.format, unused: (() => { try { return JSON.parse(r.extra || '{}').UEC; } catch { return undefined; } })() })) });
     }
   } catch (e) {
-    self.postMessage({ id, ok: false, error: String((e && e.message) || e) });
+    self.postMessage({ id, ok: false, error: String((e && e.message) || e), broken: type !== 'init' && e instanceof WebAssembly.RuntimeError });
   } finally {
     if (data.bitmap && data.bitmap.close) data.bitmap.close();
   }

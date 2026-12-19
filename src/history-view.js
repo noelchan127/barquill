@@ -3,11 +3,11 @@ import { $, el, icon, button, toast, buzz, copy, saveFile } from './ui.js';
 import { info, body, actions, formatName, when, usefulText } from './result.js';
 import { spreadsheet } from './xlsx.js';
 
-let app, filter = 'all', words = '', limit = 80, choosing = null, open = null;
-const FILTERS = [['all', 'All'], ['fav', 'Starred'], ['link', 'Links'], ['product', 'Products'], ['wifi', 'Wi-Fi'], ['contact', 'Contacts'], ['text', 'Text'], ['other', 'Other'], ['Created', 'Created']];
-const ICONS = { link: 'link', wifi: 'wifi', contact: 'person', product: 'bars', event: 'calendar', email: 'mail', phone: 'phone', sms: 'message', place: 'pin', otp: 'key', text: 'text' };
+let app, filter = 'all', words = '', limit = 80, choosing = null;
+const FILTERS = [['all', 'All'], ['fav', 'Starred'], ['link', 'Links'], ['barcode', 'Barcodes'], ['wifi', 'Wi-Fi'], ['contact', 'Contacts'], ['text', 'Text'], ['other', 'Other'], ['Created', 'Created']];
+const ICONS = { link: 'link', wifi: 'wifi', contact: 'person', product: 'bars', barcode: 'bars', event: 'calendar', email: 'mail', phone: 'phone', sms: 'message', place: 'pin', otp: 'key', text: 'text' };
 const lower = new WeakMap(); // what a search looks through, worked out once per item
-const matches = (x, f) => f === 'all' || (f === 'fav' ? x.fav : f === 'Created' ? x.source === 'Created' : f === 'other' ? /event|email|phone|sms|place|otp/.test(info(x).kind) : info(x).kind === f);
+const matches = (x, f) => f === 'all' || (f === 'fav' ? x.fav : f === 'Created' ? x.source === 'Created' : f === 'other' ? /event|email|phone|sms|place|otp/.test(info(x).kind) : f === 'barcode' ? /product|barcode/.test(info(x).kind) : info(x).kind === f);
 
 function searchText(x) {
   const old = lower.get(x); if (old && old.note === x.note) return old.all;
@@ -33,7 +33,7 @@ export function render() {
 }
 function row(x) {
   const i = info(x), li = el('li', 'item'), b = el('button', 'item-open'), words2 = el('span', 'item-words'), on = choosing && choosing.has(x.id);
-  const sub = [i.kind === 'text' || i.kind === 'product' ? formatName(x.format) : i.label, new Date(x.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })];
+  const sub = [/text|product|barcode/.test(i.kind) ? formatName(x.format) : i.label, new Date(x.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })];
   words2.append(el('span', 'item-title', i.title.replace(/\s+/g, ' ').slice(0, 200)), el('span', 'item-sub', sub.join(', ') + (x.times > 1 ? `, scanned ${x.times} times` : '')));
   if (x.note) words2.append(el('span', 'item-note', x.note));
   b.append(icon(choosing ? (on ? 'checked' : 'circle') : ICONS[i.kind] || 'text'), words2); b.type = 'button';
@@ -46,7 +46,7 @@ function row(x) {
 }
 
 export function show(x) {
-  open = x.id; const d = $('detail'), note = el('textarea'); note.id = 'noteText'; note.rows = 2; note.maxLength = 5000; note.placeholder = 'For example, where you scanned it'; note.value = x.note;
+  const d = $('detail'), note = el('textarea'); note.id = 'noteText'; note.rows = 2; note.maxLength = 5000; note.placeholder = 'For example, where you scanned it'; note.value = x.note;
   note.onchange = () => app.history.update(x.id, { note: note.value.trim() });
   const label = el('label', 'field'); label.append(el('span', '', 'Note'), note);
   const facts = el('p', 'small', `${formatName(x.format)}. ${x.source === 'Created' ? 'Created' : x.source === 'Photo' ? 'Scanned from a picture' : 'Scanned'} ${when(x.at)}.${x.times > 1 ? ` ${x.times} times in all, first ${when(x.first)}.` : ''}`);
@@ -55,7 +55,7 @@ export function show(x) {
   $('detailBody').replaceChildren(body(x, () => show(x)), facts, actions(x), label, more);
   if (!d.open) { d.showModal(); $('detailBody').scrollTop = 0; }
 }
-export function close() { const d = $('detail'); if (!d.open) return false; const n = $('noteText'); if (n) n.onchange(); d.close(); open = null; return true; }
+export function close() { const d = $('detail'); if (!d.open) return false; const n = $('noteText'); if (n) n.onchange(); d.close(); return true; }
 export function back() { if (close()) return true; if (choosing) { choosing = null; render(); return true; } return false; }
 
 function remove(ids) { const gone = app.history.remove(ids); toast(gone.length === 1 ? 'Deleted' : `${gone.length} codes deleted`, 'Undo', () => app.history.merge(gone)); }
@@ -72,7 +72,7 @@ export function setUp(shared) {
   $('chooseStart').onclick = () => { choosing = new Set(); render(); }; $('chooseCancel').onclick = () => { choosing = null; render(); };
   $('chooseAll').onclick = () => { const l = selected(); choosing = choosing.size === l.length ? new Set() : new Set(l.map((x) => x.id)); render(); };
   const chosen = () => app.history.items.filter((x) => choosing.has(x.id));
-  $('chooseCopy').onclick = () => copy(chosen().map(usefulText).join('\n')); $('chooseExport').onclick = () => exportSheet(chosen());
+  $('chooseCopy').onclick = () => copy(chosen().map(usefulText).join('\n'), chosen().some((x) => /wifi|otp/.test(info(x).kind))); $('chooseExport').onclick = () => exportSheet(chosen());
   $('chooseDelete').onclick = () => { const ids = [...choosing]; choosing = null; remove(ids); render(); };
   $('detailClose').onclick = close; $('detail').addEventListener('cancel', (e) => { e.preventDefault(); close(); }); $('detail').addEventListener('click', (e) => { if (e.target === $('detail')) close(); });
 }

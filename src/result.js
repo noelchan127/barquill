@@ -28,7 +28,7 @@ export function body(x, again) {
 export function actions(x) {
   const i = info(x), row = el('div', 'acts'), password = i.kind === 'wifi' && (i.lines.find((l) => l[0] === 'Password') || [])[1];
   if (canAct(i.act)) row.append(button(actLabel(i.act), () => act(i.act, x.text), 'btn primary'));
-  row.append(button(password ? 'Copy password' : 'Copy', () => copy(password || usefulText(x)), 'btn', 'copy'));
+  row.append(button(password ? 'Copy password' : 'Copy', () => copy(password || usefulText(x), /wifi|otp/.test(i.kind)), 'btn', 'copy'));
   if (canShare) row.append(button('Share', () => shareText(usefulText(x)), 'btn', 'share'));
   return row;
 }

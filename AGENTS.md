@@ -36,7 +36,21 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri), Android
 | `tests/ui/check.mjs` | Scanning, history, creating, themes, no network; run on every build |
 | `tests/smoke/` | `android.sh` on an emulator with a simulated camera; `windows.mjs` on the portable and installed app |
 
+## Before the first release (only when the owner asks for it)
+- Android: final `applicationId` `io.github.noelchan127.barquill` (`android/app/build.gradle`, `tests/smoke/android.sh`); `app_name` "Barquill" instead of "Barquill test"; drop the run number from `versionCode`/`versionName`.
+- Android signing: permanent release key in GitHub Secrets, with a backup for the owner, instead of the cached test key in `build.yml`. Neither the ID nor the key can ever change afterwards.
+- The final app installs beside the test app: tell the owner to back up in the test app and restore in the final one.
+- Android About: licence notices for AndroidX, CameraX and Guava (Apache-2.0). Leave the app itself out of `desktop/THIRD_PARTY_LICENSES.md` and regenerate it.
+- Release workflow (version from `package.json`, release notes), with HTML, Android and Windows files; web version on GitHub Pages.
+- Check the web and HTML versions in Safari and Firefox.
+- README: remove "nothing has been released yet", add download and install notes (Windows needs Edge WebView2 and may warn about an unknown publisher).
+- Make the repo public, then: Dependabot alerts and security updates, secret scanning with push protection, private vulnerability reporting, a ruleset protecting `main`, topics.
+
 ## Gotchas
+- The Windows app has no test-only code: the smoke test switches on WebView2's debugging port with WebView2's own environment variable.
+- `saveFile()` resolves once saving is done; on Android `window.__saved` reports it, so a cancelled save is not added to the history.
+- `refill()` in `create-view.js` reopens a saved code in its own form only if that gives the same content back; contacts and events must match exactly.
+- If the engine fails with a `WebAssembly.RuntimeError`, `brokeDown()` in `scan.js` starts a fresh worker.
 - The scan verdict's limits (`TESTS` in `create-view.js`) were measured: every clean code type must be "Reliable", and codes weakened by a logo or colours must not be. Re-measure after changing them.
 - A logo over 18 % of the width leaves short links under 30 % of their error correction (unused, `extra.UEC`), which is called risky.
 - IndexedDB writes call `commit()`; without it the last change was lost when the app closed straight away.
