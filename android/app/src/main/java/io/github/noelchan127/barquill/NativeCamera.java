@@ -4,7 +4,6 @@ package io.github.noelchan127.barquill;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
@@ -69,7 +68,6 @@ final class NativeCamera {
     private final ComponentActivity activity;
     private final PreviewView view;
     private final Runnable changed;
-    private final SharedPreferences prefs;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Object frameLock = new Object();
 
@@ -91,7 +89,6 @@ final class NativeCamera {
 
     NativeCamera(ComponentActivity activity, PreviewView view, Runnable changed) {
         this.activity = activity; this.view = view; this.changed = changed;
-        prefs = activity.getSharedPreferences("camera", Context.MODE_PRIVATE);
     }
 
     boolean allowed() {
@@ -109,10 +106,7 @@ final class NativeCamera {
             try {
                 provider = future.get();
                 findLenses();
-                String saved = prefs.getString("lens", "1×");
-                Lens first = byLabel(saved);
-                if (first == null) first = byLabel("1×");
-                bind(first);
+                bind(byLabel("1×")); // always opens on the main lens
             } catch (Exception e) { fail(e); }
         }, ContextCompat.getMainExecutor(activity));
     }
@@ -178,7 +172,6 @@ final class NativeCamera {
     void chooseLens(String label) {
         Lens l = byLabel(label);
         if (l == null || provider == null) return;
-        prefs.edit().putString("lens", label).apply();
         if (l.cameraId.equals(currentId) && camera != null) { lens = label; camera.getCameraControl().setZoomRatio(l.zoom); publish(); }
         else try { bind(l); } catch (Exception e) { fail(e); }
     }

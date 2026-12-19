@@ -6,7 +6,7 @@ import { prepareZXingModule, writeBarcode } from 'zxing-wasm/writer';
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright-core');
 prepareZXingModule({ overrides: { wasmBinary: fs.readFileSync('node_modules/zxing-wasm/dist/writer/zxing_writer.wasm').buffer } });
 
-const long = 'This longer QR code holds a couple of sentences of plain text, so its squares are much smaller than those in the first one. It checks how well the camera picks up fine detail at a normal distance.';
+const long = 'SAMPLE TEXT (dense QR): The quick brown fox jumps over the lazy dog. Pack my box with five dozen jugs. 0123456789. The quick brown fox jumps over the lazy dog. Pack my box with five dozen jugs. END OF SAMPLE';
 export const CODES = [
   ['QR code', 'QRCode', 'https://example.com/barquill-test', 'ecLevel=M', 190], ['QR code, dense', 'QRCode', long, 'ecLevel=H', 190], ['QR code, tiny', 'QRCode', 'Tiny QR 12345', 'ecLevel=M', 64],
   ['Data Matrix', 'DataMatrix', 'DM-2026-000123', '', 130], ['Aztec', 'Aztec', 'AZTEC TICKET 98765', '', 130], ['Micro QR', 'MicroQRCode', 'MQR 123', '', 90],

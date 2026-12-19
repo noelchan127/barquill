@@ -7,7 +7,7 @@
  {
   "title": "QR code, dense",
   "format": "QRCode",
-  "text": "This longer QR code holds a couple of sentences of plain text, so its squares are much smaller than those in the first one. It checks how well the camera picks up fine detail at a normal distance."
+  "text": "SAMPLE TEXT (dense QR): The quick brown fox jumps over the lazy dog. Pack my box with five dozen jugs. 0123456789. The quick brown fox jumps over the lazy dog. Pack my box with five dozen jugs. END OF SAMPLE"
  },
  {
   "title": "QR code, tiny",
