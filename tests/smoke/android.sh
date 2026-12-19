@@ -23,7 +23,8 @@ grep -q 'Camera on' results/ui.xml && fail "The camera is still on behind the Cr
 tap 'Phone' || true; tap 'Text' || true; sleep 1; dump
 field=$(grep -o 'class="android.widget.EditText"[^>]*bounds="[^"]*"' results/ui.xml | head -1 | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | tr -c '0-9\n' ' '); set -- $field
 [ -n "$4" ] || { log; fail "No box to type in"; }
-adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 2; adb shell input text 'hello'; sleep 1; adb shell input keyevent 4
+adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 2; adb shell input text 'hello'; sleep 1
+adb shell dumpsys input_method | grep -q 'mInputShown=true' && adb shell input keyevent 4 || true # closes the keyboard, if one is shown
 seen 'Reliable' || { log; fail "The code was not made"; }
 shot create; echo "::notice::ok Android: code made and checked"
 
