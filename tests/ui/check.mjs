@@ -111,6 +111,10 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   check(got.length >= 12 && got.every((g) => want.some((w) => w.text === g.text)), `Android camera: ${got.length} of ${want.length} read, nothing misread; not read: ${want.filter((w) => !got.some((g) => g.text === w.text)).map((w) => w.title).join(', ')}`);
   check(got.some((g) => g.format === 'PDF417'), 'Android camera: PDF417 read');
   await p.evaluate(() => { document.querySelector('#stage').style.background = `#777`; }); await p.screenshot({ path: 'tests/ui/out/native.png' });
+  const spot = (q) => p.evaluate((x) => { const b = document.querySelector(x).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, top: b.top, right: b.right }; }, q);
+  { const l = await spot('#lenses'), t = await spot('#torch'), f = await spot('#photo'), c = await spot('#card'); check(Math.abs(l.y - t.y) < 3 && Math.abs(l.x - 206) < 8 && l.y < c.top && l.right <= f.x - 25, 'upright: zoom buttons centred between torch and photo, above the card'); }
+  await p.setViewportSize({ width: 883, height: 412 }); await p.waitForTimeout(300); { const l = await spot('#lenses'), f = await spot('#photo'); check(l.x > 820 && l.y < f.y - 80, 'sideways: zoom buttons on the right'); const c = await spot('#card'), t = await spot('#torch'); check(c.top > 150 && c.right < f.x - 25 && t.right < 2 * c.x - c.right, 'sideways: card low, between the buttons'); } await p.screenshot({ path: 'tests/ui/out/sideways.png' });
+  await p.setViewportSize({ width: 412, height: 883 }); await p.waitForTimeout(300);
   await p.click('#lenses button:nth-child(3)'); check(await p.evaluate(() => document.querySelector('#lenses [aria-pressed=true]').dataset.lens) === '3×', 'lens: 3× chosen and lit');
   await p.evaluate(() => {
     const el = document.querySelector('#stage'), t = (id, x) => new Touch({ identifier: id, target: el, clientX: x, clientY: 200 });
@@ -185,6 +189,14 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   await p.setInputFiles('#restoreFile', sheet); await p.waitForTimeout(300); check(await count() === 10, 'a wrong file changes nothing: ' + await p.textContent('#toast'));
   await p.uncheck('#saveCodes'); await p.click('#to-scan'); await p.setInputFiles('#file', 'tests/fixtures/test-sheet.png'); await p.waitForFunction(() => window.__barquill.state.session.length > 5, null, { timeout: 30000 }); check(await count() === 10, 'nothing saved when saving is off'); check((await p.textContent('#cardList')).includes('not saved'), 'and the result says so');
   check(!problems.length, 'no page errors ' + problems.join(' | ')); check(!network.length, 'no network requests ' + network.join(' ')); await browser.close();
+}
+{ // 6b. On a phone the code, the logo size and the verdict are in view together
+  for (const [w, h] of [[412, 780], [360, 640]]) {
+    const { browser, p } = await open([], { width: w, height: h }); await p.click('#to-create'); await p.fill('#fields [name=url]', 'example.com/menu'); await p.setInputFiles('#logoFile', 'assets/icon-1024.png'); await p.waitForSelector('#logoTools:not([hidden])');
+    await p.waitForFunction(() => /good|risky|bad/.test(document.querySelector('#verdict').className)); await p.evaluate(() => document.querySelector('.seen').scrollIntoView());
+    const r = await p.evaluate(() => { const e = document.querySelector('#create').getBoundingClientRect(), b = (q) => document.querySelector(q).getBoundingClientRect(); return { code: b('#preview canvas').top >= e.top - 1, size: b('#logoSize').bottom <= e.bottom, verdict: b('#verdict strong').bottom <= e.bottom }; });
+    check(r.code && r.size && (h < 700 || r.verdict), `${w}x${h}: code and logo size in one view ${JSON.stringify(r)}`); await p.screenshot({ path: `tests/ui/out/logo-${w}.png` }); await browser.close();
+  }
 }
 { // 7. Create: every kind and code type, the verdict, the saved files read back, logo, colours
   const { browser, p, problems, network } = await open([], { width: 1280, height: 900 }); await p.click('#to-create');

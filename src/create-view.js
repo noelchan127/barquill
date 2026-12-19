@@ -44,11 +44,12 @@ function field(d) {
   }
   i.name = d.key; box.append(...(d.tick ? [i, el('span', '', d.label)] : [el('span', '', d.label), i])); return box;
 }
+const plain = () => { $('colourReset').hidden = fg === '#000000' && bg === '#ffffff'; }; // nothing to go back to
 function options() {
   const levels = LEVELS[format()]; $('levelBox').hidden = !levels;
   if (levels) { if (level !== 'auto' && !levels.some((l) => l[0] === level)) level = 'auto'; $('level').replaceChildren(new Option('Automatic (best for this code)', 'auto', false, level === 'auto'), ...levels.map(([v, n]) => new Option(n, v, false, v === level))); }
-  $('logoBox').hidden = format() !== 'QRCode'; $('logoTools').hidden = !logo; $('logoAdd').lastChild.textContent = logo ? 'Change picture' : 'Add a logo';
-  $('fg').value = fg; $('bg').value = bg; $('logoSize').value = Math.round(share * 100); $('logoRound').checked = round; $('size').value = String(size);
+  $('logoBox').hidden = format() !== 'QRCode'; $('logoTools').hidden = $('logoRemove').hidden = !logo; $('logoAdd').lastChild.textContent = logo ? 'Change logo' : 'Add a logo';
+  $('fg').value = fg; $('bg').value = bg; plain(); $('logoSize').value = Math.round(share * 100); $('logoSizeVal').textContent = Math.round(share * 100) + '%'; $('logoRound').checked = round; $('size').value = String(size);
 }
 
 // ---------------------------------------------------------------- making
@@ -149,9 +150,9 @@ export function enter() { if (!$('kinds').children.length) form(); change(); }
 export function setUp(shared) {
   app = shared;
   $('format').onchange = () => { if (kind === 'barcode') linear = $('format').value; else square = $('format').value; options(); change(); };
-  $('level').onchange = () => { level = $('level').value; change(); }; $('fg').oninput = () => { fg = $('fg').value; change(); }; $('bg').oninput = () => { bg = $('bg').value; change(); };
+  $('level').onchange = () => { level = $('level').value; change(); }; $('fg').oninput = () => { fg = $('fg').value; plain(); change(); }; $('bg').oninput = () => { bg = $('bg').value; plain(); change(); };
   $('colourReset').onclick = () => { fg = '#000000'; bg = '#ffffff'; options(); change(); };
   $('logoAdd').onclick = () => $('logoFile').click(); $('logoFile').onchange = () => { const x = $('logoFile').files[0]; $('logoFile').value = ''; if (x) addLogo(x); }; $('logoRemove').onclick = () => { logo = null; options(); change(); };
-  $('logoSize').oninput = () => { share = $('logoSize').value / 100; change(); }; $('logoRound').onchange = () => { round = $('logoRound').checked; change(); }; $('size').onchange = () => { size = Number($('size').value); };
+  $('logoSize').oninput = () => { share = $('logoSize').value / 100; $('logoSizeVal').textContent = $('logoSize').value + '%'; change(); }; $('logoRound').onchange = () => { round = $('logoRound').checked; change(); }; $('size').onchange = () => { size = Number($('size').value); };
   $('savePng').onclick = savePng; $('saveSvg').onclick = saveSvg; $('copyPng').onclick = copyPicture; $('copyPng').hidden = !!host || !window.ClipboardItem; $('sharePng').onclick = sharePicture; $('sharePng').hidden = !canShare;
 }

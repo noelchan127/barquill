@@ -71,11 +71,14 @@ input[type=range]{accent-color:var(--ink);min-height:44px}
 .native body,.native #scan{background:none}
 .native #video{visibility:hidden}
 #msg{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:16px;padding:32px;text-align:center;color:#fff;background:#0f121a}
-#lenses{position:absolute;right:4px;top:42%;transform:translateY(-50%);display:flex;flex-direction:column-reverse}
-.lens{width:48px;height:44px;padding:0;border:0;background:none;display:grid;place-items:center;color:#fff}
+/* Upright: in the bottom row, above the result card. Sideways: up the right-hand side. */
+#lenses{display:flex;margin:0 auto;min-width:0}
+#lenses:not([hidden])~#photo{margin-left:0}
+@media (orientation:landscape){#lenses{position:absolute;right:4px;top:42%;transform:translateY(-50%);flex-direction:column-reverse}#controls #lenses~#photo{margin-left:auto}}
+.lens{width:48px;flex:0 1 48px;height:44px;padding:0;border:0;background:none;display:grid;place-items:center;color:#fff}
 .lens span{min-width:34px;height:34px;padding:0 5px;border-radius:17px;display:grid;place-items:center;background:rgba(16,19,28,.55);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .lens[aria-pressed=true] span{min-width:38px;height:38px;border-radius:19px;background:rgba(16,19,28,.75);color:#ffd54a;font-size:13px}
-#hud{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;gap:12px;pointer-events:none;max-height:100%}
+#hud{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;gap:12px;pointer-events:none;max-height:100%}
 #hud>*{pointer-events:auto}
 #controls{display:flex;align-items:center;gap:12px;padding:0 16px 16px;pointer-events:none}
 #controls>*{pointer-events:auto}
@@ -157,6 +160,7 @@ dialog::backdrop{background:rgba(10,12,20,.55)}
 .colours label{display:flex;align-items:center;gap:8px}
 input[type=color]{width:48px;height:44px;padding:2px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 #logoBox{display:grid;gap:12px}
+#makeGrid .rated:not(:has(>:not([hidden]))){display:none}
 #logoTools{display:grid;gap:4px}
 /* ---- settings ---- */
 .row{display:flex;align-items:center;justify-content:space-between;gap:16px}
@@ -177,16 +181,18 @@ nav .mark svg{width:44px;height:44px;stroke:none;fill:currentColor}
 .page{padding:24px 28px 40px}
 #create .page{max-width:1080px}
 #makeGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,400px);gap:20px;align-items:start}
-#makeGrid{grid-template-rows:auto 1fr}
-#makeGrid>.out{position:sticky;top:0;grid-column:2;grid-row:1/3}
-#makeGrid>.look{grid-column:1}
+.side{display:grid;gap:20px;min-width:0}
+.side.result{position:sticky;top:0}
 #kinds{grid-template-columns:repeat(10,1fr)}
 #preview canvas{max-height:340px}
 #hud{align-items:center}#controls{align-self:stretch}
 #card{width:min(560px,calc(100% - 32px));border-radius:18px;margin-bottom:16px;border:1px solid var(--line);order:-1}
 #toast{bottom:24px}
 }
-@media (max-width:819px){#makeGrid{display:grid;gap:16px}}
+/* Phones: what it holds, the code, its look right under it, then the rating and saving. */
+@media (max-width:819px){#makeGrid{display:flex;flex-direction:column;gap:12px}.side{display:contents}.seen{order:1}.look{order:2}.rated{order:3}#preview canvas{max-height:min(280px,36vh)}}
+/* A phone held sideways: the card sits between the torch and photo buttons, not in the middle of the picture. */
+@media (min-width:820px) and (max-height:500px){#card{width:min(520px,calc(100% - 200px));max-height:62vh}#controls{margin-top:-96px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 </head>
@@ -196,7 +202,6 @@ nav .mark svg{width:44px;height:44px;stroke:none;fill:currentColor}
 <section class="screen" id="scan" aria-label="Scan">
   <div id="stage" role="group" aria-label="Camera off">
     <video id="video" playsinline muted></video><div id="tapArea"></div><canvas id="overlay"></canvas>
-    <div id="lenses" role="group" aria-label="Zoom" hidden></div>
   </div>
   <div id="desk" hidden><div class="drop">
     <h1>Drop a picture with a code here</h1>
@@ -209,6 +214,7 @@ nav .mark svg{width:44px;height:44px;stroke:none;fill:currentColor}
       <button class="round" id="torch" aria-label="Torch" title="Torch" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7h9v2.5l-2.5 3V21h-4v-8.5l-2.5-3zM12 14.5v2"/><path class="rays" d="M12 1.5v2.5M6.500 2.500l1.300 2M17.500 2.500l-1.300 2"/></svg></button>
       <label id="camWrap" hidden><select id="cam" aria-label="Camera"></select></label>
       <div id="zoomWrap" hidden><input type="range" id="zoom" aria-label="Zoom"><span id="zoomVal"></span></div>
+      <div id="lenses" role="group" aria-label="Zoom" hidden></div>
       <button class="round" id="photo" aria-label="Scan a photo" title="Scan a photo"><svg aria-hidden="true"><use href="#i-picture"/></svg></button>
     </div>
     <div id="card" hidden>
@@ -221,25 +227,31 @@ nav .mark svg{width:44px;height:44px;stroke:none;fill:currentColor}
   <h1>Create a code</h1>
   <div id="kinds" role="group" aria-label="What the code holds"></div>
   <div id="makeGrid">
-    <div class="box">
+    <div class="side">
+      <div class="box what">
       <form id="fields" autocomplete="off"></form>
       <label class="field"><span>Code type</span><select id="format"></select></label>
+      <label class="field" id="levelBox"><span>Error correction (how much damage it survives)</span><select id="level"></select></label>
+      </div>
+      <div class="box look">
+      <div id="logoBox">
+        <div class="acts"><button class="btn" id="logoAdd"><svg aria-hidden="true"><use href="#i-picture"/></svg><span>Add a logo</span></button><button class="link" id="logoRemove" hidden>Remove logo</button></div>
+        <div id="logoTools" hidden><label class="field"><span>Logo size: <b id="logoSizeVal"></b></span><input type="range" id="logoSize" min="10" max="25" step="1"></label><label class="tick"><input type="checkbox" id="logoRound"><span>Round logo</span></label></div>
+      </div>
+      <div class="colours"><label><input type="color" id="fg">Code</label><label><input type="color" id="bg">Background</label><button class="link" id="colourReset">Black on white</button></div>
+      </div>
     </div>
-    <div class="box out">
+    <div class="side result">
+      <div class="box seen">
       <div id="preview" aria-live="polite"><p class="hint">Fill in the form to see the code.</p></div>
+      </div>
+      <div class="box rated">
       <div id="verdict" class="verdict" role="status" hidden></div>
       <div id="output" hidden>
         <p class="small" id="printSize"></p>
         <div class="acts"><button class="btn primary" id="savePng">Save picture</button><button class="btn" id="sharePng"><svg aria-hidden="true"><use href="#i-share"/></svg>Share</button><button class="btn" id="copyPng"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copy picture</button><button class="btn" id="saveSvg">Save for print (SVG)</button></div>
         <label class="field"><span>Picture size</span><select id="size"><option value="512">Small, about 512 pixels wide</option><option value="1024">Medium, about 1024 pixels wide</option><option value="2048">Large, about 2048 pixels wide</option></select></label>
       </div>
-    </div>
-    <div class="box look">
-      <label class="field" id="levelBox"><span>Error correction (how much damage it survives)</span><select id="level"></select></label>
-      <div class="colours"><label><input type="color" id="fg">Code</label><label><input type="color" id="bg">Background</label><button class="link" id="colourReset">Black on white</button></div>
-      <div id="logoBox">
-        <div class="acts"><button class="btn" id="logoAdd"><svg aria-hidden="true"><use href="#i-picture"/></svg><span>Add a logo</span></button></div>
-        <div id="logoTools" hidden><label class="field"><span>Logo size</span><input type="range" id="logoSize" min="10" max="25" step="1"></label><label class="tick"><input type="checkbox" id="logoRound"><span>Round logo</span></label><div><button class="link" id="logoRemove">Remove logo</button></div></div>
       </div>
     </div>
   </div>

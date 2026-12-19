@@ -26,6 +26,7 @@ adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 2; adb shell in
 adb shell dumpsys input_method | grep -q 'mInputShown=true' && adb shell input keyevent 4 || true # closes the keyboard, if one is shown
 read -r W H < <(adb shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*' | tr x ' ')
 adb shell input swipe $((W / 2)) $((H * 7 / 10)) $((W / 2)) $((H * 3 / 10)) 400 # the result is below the form
+seen 'Reliable' 4 || adb shell input swipe $((W / 2)) $((H * 7 / 10)) $((W / 2)) $((H * 4 / 10)) 600
 seen 'Reliable' || { log; fail "The code was not made"; }
 shot create; echo "::notice::ok Android: code made and checked"
 
