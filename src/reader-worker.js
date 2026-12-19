@@ -1,5 +1,6 @@
 // Reads codes off the main thread. The engine (zxing-cpp, WebAssembly) is passed in, so nothing is ever downloaded.
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
+import { barsAgree } from './verify.js';
 
 const LIVE = { tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, minLineCount: 4, maxNumberOfSymbols: 12 };
 const PHOTO = { ...LIVE, maxNumberOfSymbols: 60 };
@@ -33,9 +34,10 @@ async function read(bitmap, crop, maxSide, options) {
   const found = await readBarcodes(image, options);
   return {
     ms: performance.now() - t,
-    codes: found.filter((r) => r.isValid).map((r) => ({
+    codes: found.filter((r) => r.isValid).map((r) => ({ r, corners: [r.position.topLeft, r.position.topRight, r.position.bottomRight, r.position.bottomLeft] }))
+      .filter(({ r, corners }) => barsAgree(image, corners, r.format, r.text, r.isInverted)).map(({ r, corners }) => ({
       text: r.text, format: r.format, symbology: r.symbology, contentType: r.contentType, ecLevel: r.ecLevel,
-      corners: [r.position.topLeft, r.position.topRight, r.position.bottomRight, r.position.bottomLeft].map(toSource),
+      corners: corners.map(toSource),
     })),
   };
 }

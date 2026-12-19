@@ -143,6 +143,18 @@ const results = (p) => p.evaluate(() => window.__barquill.results.map((r) => ({ 
   check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'everyday codes fit the width');
   await browser.close();
 }
+{ // 4c. Blurred product barcodes on curved packs: a wrong number must never be shown (some of these fool the engine)
+  const { browser, p } = await open([], { width: 412, height: 883 });
+  let right = 0, wrong = 0; const files = fs.readdirSync('tests/fixtures/blurred');
+  for (const f of files) {
+    await p.evaluate(() => { document.querySelector('#clear').click(); document.querySelector('#toast').textContent = ''; });
+    await p.setInputFiles('#file', 'tests/fixtures/blurred/' + f);
+    await p.waitForFunction(() => /found|No code/.test(document.querySelector('#toast').textContent), null, { timeout: 20000 });
+    for (const g of await results(p)) g.text === f.slice(5, 18) ? right++ : wrong++;
+  }
+  check(wrong === 0 && right >= 9, `blurred product codes: ${right} right, ${wrong} wrong of ${files.length}`);
+  await browser.close();
+}
 { // 5. A carton barcode cut off at the edge must not be taken for a shorter one
   const { browser, p } = await open([], { width: 412, height: 883 });
   await p.setInputFiles('#file', 'tests/ui/out/cut.png'); await p.waitForTimeout(3000);

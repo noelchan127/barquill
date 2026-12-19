@@ -38,6 +38,7 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri, not star
 - Android zoom: discs on the right (`#lenses`, the lit one shows the exact zoom) plus pinch; there is no slider (the web version keeps one). The results list snaps so no result rests half cut off.
 - `Handover.java` passes results to the phone's own apps by intent, only on a tap and without permissions. Only http/https links can be opened.
 - Test fixtures use made-up data only (example.com, 0491 570 156/157 reserved for fiction).
+- Product barcodes (EAN/UPC): blur makes the engine guess wrong digits that pass the check digit, repeatedly (seen on a real phone). `src/verify.js` draws the expected bars and compares them with the picture; a mismatch is dropped. Don't loosen its limits without measuring. Code 39, Codabar, Code 93 and ITF have weak or no checks and need 3 matching reads.
 - Matching reads may be up to 10 s apart; 3 s made PDF417 get missed.
 - Web and Windows camera choice: `facingMode: environment` gives the ultra-wide (no torch or zoom) on the Galaxy S24 Ultra, so `openCamera()` picks the lowest-numbered back camera. The torch button switches to that camera if the current one has no torch. The user's own choice is remembered by label (`bq-camera`).
 - Test builds show the CI run number as the build; the version stays the same.
