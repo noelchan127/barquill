@@ -1,0 +1,72 @@
+[
+ {
+  "title": "QR code",
+  "format": "QRCode",
+  "text": "https://example.com/barquill-test"
+ },
+ {
+  "title": "QR code, dense",
+  "format": "QRCode",
+  "text": "This longer QR code holds a couple of sentences of plain text, so its squares are much smaller than those in the first one. It checks how well the camera picks up fine detail at a normal distance."
+ },
+ {
+  "title": "QR code, tiny",
+  "format": "QRCode",
+  "text": "Tiny QR 12345"
+ },
+ {
+  "title": "Data Matrix",
+  "format": "DataMatrix",
+  "text": "DM-2026-000123"
+ },
+ {
+  "title": "Aztec",
+  "format": "Aztec",
+  "text": "AZTEC TICKET 98765"
+ },
+ {
+  "title": "Micro QR",
+  "format": "MicroQRCode",
+  "text": "MQR 123"
+ },
+ {
+  "title": "PDF417",
+  "format": "PDF417",
+  "text": "PDF417 sample: licence and boarding pass style"
+ },
+ {
+  "title": "EAN-13 (shop)",
+  "format": "EAN13",
+  "text": "9300000000019"
+ },
+ {
+  "title": "UPC-A (shop)",
+  "format": "UPCA",
+  "text": "012345678905"
+ },
+ {
+  "title": "EAN-8 (small items)",
+  "format": "EAN8",
+  "text": "96385074"
+ },
+ {
+  "title": "Code 128 (parcels, labels)",
+  "format": "Code128",
+  "text": "BARQUILL-128"
+ },
+ {
+  "title": "Code 39 (industrial)",
+  "format": "Code39",
+  "text": "PART-39"
+ },
+ {
+  "title": "ITF (cartons)",
+  "format": "ITF",
+  "text": "12345678901231"
+ },
+ {
+  "title": "Codabar (libraries)",
+  "format": "Codabar",
+  "text": "A123456B"
+ }
+]

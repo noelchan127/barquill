@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Placeholder icon for the camera test; the real one comes with the app's design. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#2f6fde" android:pathData="M34,36h5v36h-5zM43,36h3v36h-3zM50,36h8v36h-8zM62,36h3v36h-3zM69,36h5v36h-5z" />
+</vector>

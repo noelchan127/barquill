@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="__CSP__">
+<title>Barquill camera test</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--font:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;--mono:ui-monospace,"Cascadia Mono",Consolas,monospace}
+[data-theme=light]{--bg:#f4f5f7;--panel:#fff;--panel2:#f0f2f5;--fg:#1c2025;--muted:#5d6571;--border:#dfe2e7;--accent:#2f6fde;--accent-fg:#fff;--ok:#1d7f4e;--bad:#b3261e;color-scheme:light}
+[data-theme=dark]{--bg:#121417;--panel:#1a1d21;--panel2:#24282e;--fg:#e6e8eb;--muted:#9aa2ad;--border:#2c3137;--accent:#4c8dff;--accent-fg:#fff;--ok:#56c98d;--bad:#ff8b82;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:15px/1.45 var(--font);background:var(--bg);color:var(--fg);display:grid;grid-template-rows:auto minmax(0,56fr) minmax(0,44fr);overflow:hidden}
+button,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--border)}
+header b{font-size:16px}
+header small{color:var(--muted)}
+.grow{flex:1}
+.btn{min-height:44px;padding:0 14px;border:1px solid var(--border);border-radius:10px;background:var(--panel2);white-space:nowrap}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.btn[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+[hidden]{display:none!important}
+#stage{position:relative;background:#000;overflow:hidden}
+#video{width:100%;height:100%;object-fit:cover;display:block}
+#overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#msg{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;padding:24px;text-align:center;color:#fff;background:#000}
+#controls{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:10px;padding:10px 12px;background:linear-gradient(transparent,rgba(0,0,0,.7));color:#fff}
+#controls .btn{background:rgba(30,33,38,.85);border-color:rgba(255,255,255,.25)}
+#controls .btn[aria-pressed=true]{background:#ffd54a;color:#111}
+#zoomWrap{flex:1;display:flex;align-items:center;gap:8px;min-width:0}
+#zoom{flex:1;min-width:0;height:44px;accent-color:#fff}
+#zoomVal{font-variant-numeric:tabular-nums;min-width:3.2em;text-align:right}
+main{overflow:auto;padding:0 12px 16px}
+.row{display:flex;flex-wrap:wrap;gap:8px;padding:10px 0;position:sticky;top:0;background:var(--bg);z-index:1}
+#stats{color:var(--muted);font-size:13px;padding-bottom:8px}
+ol{list-style:none;margin:0;padding:0}
+li{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--border)}
+li div{flex:1;min-width:0}
+li p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+li small{color:var(--muted)}
+#empty{color:var(--muted);padding:12px 0}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:10px;max-width:90vw}
+label.sel{display:flex;align-items:center;gap:8px}
+select{min-height:44px;border:1px solid var(--border);border-radius:10px;background:var(--panel2);padding:0 10px;max-width:60vw}
+@media (min-width:900px) and (min-height:480px){body{grid-template-rows:auto 1fr;grid-template-columns:3fr 2fr}header{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<header><b>Barquill</b><small>camera test __VERSION__</small><span class="grow"></span><button class="btn" id="theme"></button></header>
+<section id="stage" aria-label="Camera">
+  <video id="video" playsinline muted></video>
+  <canvas id="overlay"></canvas>
+  <div id="controls" hidden>
+    <button class="btn" id="torch" aria-pressed="false" hidden>Torch</button>
+    <div id="zoomWrap" hidden><input type="range" id="zoom" aria-label="Zoom"><span id="zoomVal"></span></div>
+  </div>
+  <div id="msg"><span id="msgText">Getting ready…</span><button class="btn primary" id="start" hidden>Start camera</button></div>
+</section>
+<main>
+  <div class="row">
+    <button class="btn primary" id="photo">Scan a photo</button>
+    <button class="btn" id="report">Copy report</button>
+    <button class="btn" id="clear">Clear</button>
+    <label class="sel" id="camWrap" hidden>Camera <select id="cam"></select></label>
+  </div>
+  <div id="stats" role="status"></div>
+  <p id="empty">Codes you scan appear here.</p>
+  <ol id="list"></ol>
+</main>
+<input type="file" id="file" accept="image/*" multiple hidden>
+<div id="toast" role="status" hidden></div>
+<script type="text/plain" id="w-reader">__WORKER__</script>
+<script type="application/octet-stream" id="wasm">__WASM__</script>
+<script>__APP__</script>
+</body>
+</html>

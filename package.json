@@ -1,0 +1,21 @@
+{
+  "name": "barquill",
+  "version": "0.1.0",
+  "description": "Offline QR code and barcode reader and generator",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "author": "Noel Chan",
+  "license": "GPL-3.0-or-later",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/noelchan127/barquill"
+  },
+  "dependencies": {
+    "zxing-wasm": "^3.1.9"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
