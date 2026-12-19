@@ -242,11 +242,19 @@ export function showCard() {
 export function closeCard() { if (!state.session.length) return false; state.session = []; showCard(); return true; }
 
 // ---------------------------------------------------------------- pictures and the screen
+// Drawings (SVG) cannot be opened directly, only by drawing them first. An <img> runs no scripts and loads nothing else.
+async function openPicture(f) {
+  try { return await createImageBitmap(f); } catch (e) {
+    const image = new Image(), url = URL.createObjectURL(f); try { image.src = url; await image.decode(); } catch { throw e; } finally { URL.revokeObjectURL(url); }
+    const k = 1600 / Math.max(image.naturalWidth || 1, image.naturalHeight || 1), c = el('canvas'); c.width = Math.round((image.naturalWidth || 1) * k); c.height = Math.round((image.naturalHeight || 1) * k);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(image, 0, 0, c.width, c.height); return createImageBitmap(c);
+  }
+}
 export async function scanPictures(files) {
   let count = 0; toast('Reading the picture…');
   for (const f of files) {
     try {
-      const bitmap = f instanceof ImageBitmap ? f : await createImageBitmap(f), r = await ask({ type: 'photo', bitmap }, [bitmap]);
+      const bitmap = f instanceof ImageBitmap ? f : await openPicture(f), r = await ask({ type: 'photo', bitmap }, [bitmap]);
       r.codes.forEach((c) => found(c, 'Photo')); count += r.codes.length;
     } catch (e) { state.error = String(e.message || e); if (files.length === 1) { toast('That file is not a picture Barquill can open. Try a JPG or PNG.'); return 0; } }
   }

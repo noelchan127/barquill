@@ -10,7 +10,7 @@ export function database() {
     r.onerror = () => reject(r.error); r.onblocked = () => reject(new Error('blocked'));
     r.onsuccess = () => {
       const db = r.result;
-      const run = (mode, work) => new Promise((ok, no) => { const t = db.transaction(STORE, mode), out = work(t.objectStore(STORE)); t.oncomplete = () => ok(out && out.result); t.onerror = t.onabort = () => no(t.error); });
+      const run = (mode, work) => new Promise((ok, no) => { const t = db.transaction(STORE, mode), out = work(t.objectStore(STORE)); if (mode === 'readwrite' && t.commit) t.commit(); t.oncomplete = () => ok(out && out.result); t.onerror = t.onabort = () => no(t.error); });
       resolve({ all: () => run('readonly', (s) => s.getAll()), put: (items) => run('readwrite', (s) => { items.forEach((i) => s.put(i)); }), remove: (ids) => run('readwrite', (s) => { ids.forEach((i) => s.delete(i)); }), clear: () => run('readwrite', (s) => { s.clear(); }) });
     };
   });

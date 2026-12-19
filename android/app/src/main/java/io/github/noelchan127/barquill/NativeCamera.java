@@ -77,6 +77,7 @@ final class NativeCamera {
     private String mainId, currentId;
     private final List<Lens> lenses = new ArrayList<>();
     private String lens = "";
+    private boolean wanted = true;
 
     private byte[] frame;
     private int frameW, frameH, frameRotation;
@@ -98,16 +99,27 @@ final class NativeCamera {
 
     void start() {
         if (!allowed()) { denied(); return; }
+        wanted = true;
         if (camera != null) return;
         state = "starting"; publish();
         ListenableFuture<ProcessCameraProvider> future = ProcessCameraProvider.getInstance(activity);
         future.addListener(() -> {
             try {
                 provider = future.get();
-                findLenses();
+                if (!wanted || camera != null) return;
+                if (lenses.isEmpty()) findLenses();
                 bind(byLabel("1×")); // always opens on the main lens
             } catch (Exception e) { fail(e); }
         }, ContextCompat.getMainExecutor(activity));
+    }
+
+    /** Lets go of the camera while another screen is shown. */
+    void pause() {
+        wanted = false;
+        if (provider != null) provider.unbindAll();
+        camera = null; currentId = null;
+        if (!"denied".equals(state)) state = "paused";
+        publish();
     }
 
     private void fail(Exception e) {
@@ -192,7 +204,9 @@ final class NativeCamera {
         analysis.setAnalyzer(worker, this::keep);
         camera = provider.bindToLifecycle(activity, selector, preview, analysis);
         currentId = l.cameraId; lens = l.label();
-        if (l.zoom != 1) camera.getCameraControl().setZoomRatio(l.zoom);
+        camera.getCameraControl().setZoomRatio(l.zoom);
+        camera.getCameraInfo().getTorchState().removeObservers(activity);
+        camera.getCameraInfo().getZoomState().removeObservers(activity);
         camera.getCameraInfo().getTorchState().observe(activity, t -> publish());
         camera.getCameraInfo().getZoomState().observe(activity, t -> publish());
         state = "running"; error = ""; publish();
@@ -253,6 +267,8 @@ final class NativeCamera {
     }
 
     String state() { return snapshot; }
+
+    boolean running() { return "running".equals(state); }
 
     private void publish() {
         try {

@@ -1,6 +1,6 @@
 name: Build
 
-# Builds and checks the page, then the Android app, on each push to main. Nothing is released from here yet.
+# Builds and checks the page, then the Android and Windows apps, on each push to main. Nothing is released from here yet.
 on:
   push:
     branches: [main]
@@ -21,14 +21,14 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: node --test tests/content.test.mjs tests/bars.test.mjs
+      - run: node --test tests/*.test.mjs
       - run: npm run build
-      - name: Check (photos, live camera, themes, no network)
+      - name: Check (scanning, history, creating, themes, no network)
         run: |
           sudo apt-get install -y -q ffmpeg >/dev/null
           (cd tests/ui && npm install --no-save --silent playwright-core@1)
           bash tests/ui/make-camera.sh /tmp/cam.mjpeg
-          node tests/ui/check.mjs "$(command -v google-chrome)" dist/*.html /tmp/cam.mjpeg
+          node tests/ui/check.mjs "$(command -v google-chrome)" dist/barquill-v*.html /tmp/cam.mjpeg
       - uses: actions/upload-artifact@v7
         with: { name: web, path: dist/, if-no-files-found: error }
 
@@ -85,3 +85,62 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: smoke-test-android, path: results/ }
+
+  windows:
+    needs: web
+    runs-on: windows-latest
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm, cache-dependency-path: desktop/package-lock.json }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: desktop -> target }
+      - uses: actions/download-artifact@v8
+        with: { name: web, path: dist }
+      - name: Use the shared version number
+        run: |
+          V=$(node -p "require('./package.json').version")
+          sed -i "0,/^version = \".*\"/s//version = \"$V\"/" desktop/Cargo.toml
+      - working-directory: desktop
+        run: |
+          npm ci
+          cargo test --release
+          npx tauri build --bundles nsis
+      - run: |
+          mkdir -p out
+          cp desktop/target/release/bundle/nsis/*-setup.exe "out/barquill-test-build-${{ github.run_number }}-windows-setup.exe"
+          cp desktop/target/release/Barquill.exe "out/barquill-test-build-${{ github.run_number }}-windows-portable.exe"
+          ls -la out
+      - uses: actions/upload-artifact@v7
+        with: { name: 'barquill-test-build-${{ github.run_number }}-windows', path: out/*.exe, if-no-files-found: error }
+
+  test-windows:
+    needs: windows
+    runs-on: windows-latest
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v8
+        with: { name: 'barquill-test-build-${{ github.run_number }}-windows', path: win }
+      - run: npm install --no-save playwright-core@1
+        working-directory: tests/smoke
+      - name: Portable app
+        run: node tests/smoke/windows.mjs "$(ls win/*-portable.exe)" tests/fixtures/test-sheet.png results portable
+      - name: Install
+        shell: pwsh
+        run: |
+          Start-Process -FilePath (Get-ChildItem win/*-setup.exe).FullName -ArgumentList '/S' -Wait
+          if (-not (Test-Path "$env:LOCALAPPDATA/Barquill/Barquill.exe")) { throw 'not installed' }
+          if (-not (Test-Path "$env:APPDATA/Microsoft/Windows/Start Menu/Programs/Barquill.lnk")) { throw 'no Start menu shortcut' }
+          Remove-Item -Recurse -Force "$env:LOCALAPPDATA/io.github.noelchan127.barquill" # the portable test's history
+      - name: Installed app
+        run: node tests/smoke/windows.mjs "$(cygpath -u "$LOCALAPPDATA")/Barquill/Barquill.exe" tests/fixtures/test-sheet.png results installed
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: smoke-test-windows, path: results/ }

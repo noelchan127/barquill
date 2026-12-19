@@ -8,7 +8,7 @@ Read this first, whichever AI tool you are. `CLAUDE.md` and `GEMINI.md` only poi
 - Never release, or make the repo public, until the owner explicitly says so. Don't change the version for ordinary changes.
 
 ## What it is
-Fully offline QR code and barcode reader and generator: Windows (Tauri, not started), Android (WebView shell) and web, from one page. GPL-3.0-or-later. **Stage: Android camera test.** The WebView's own camera access proved too limited (two of four back cameras, no zoom, slow start on a Galaxy S24 Ultra), so Android uses CameraX; reading stays in the page's worker.
+Fully offline QR code and barcode reader and generator: Windows (Tauri), Android (WebView shell) and web, from one page. GPL-3.0-or-later. **Stage: test builds; nothing released.** The WebView's own camera access proved too limited (two of four back cameras, no zoom, slow start on a Galaxy S24 Ultra), so Android uses CameraX; reading stays in the page's worker.
 
 ## Agreed scope for the first version
 - Reader: live camera (torch, zoom), photos already taken, pasted or dropped images; several codes per picture; shows the full link and never opens it by itself.
@@ -21,26 +21,39 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri, not star
 ## Layout
 | Path | What it is |
 |---|---|
-| `src/` | `index.html` (template), `main.js` (page), `reader-worker.js` (zxing-cpp in a worker), `content.js` (what a scanned text is: Wi-Fi, contact, event, link, ...; tested by `tests/content.test.mjs`) |
-| `build.mjs` | `npm ci && npm run build` writes the single file `dist/barquill-v<version>.html` |
+| `src/index.html`, `main.js` | The page and its four screens: Scan, Create, History, Settings; theme, settings, pictures pasted, dropped or shared |
+| `src/scan.js`, `result.js` | Live camera (browser or Android shell), pictures, result card; one code shown in full |
+| `src/reader-worker.js`, `verify.js`, `bars.js` | zxing-cpp in a worker: reading, checking barcodes against the picture, making codes |
+| `src/content.js`, `payload.js` | What a scanned text is; the opposite: form fields to text, check digits |
+| `src/create-view.js`, `draw.js` | Create screen, scan verdict; drawing as PNG and SVG |
+| `src/store.js`, `history-view.js`, `xlsx.js` | Saved codes (IndexedDB), backup; History screen; spreadsheet export |
+| `src/ui.js` | Small helpers and everything asked of the Android or Windows shell |
+| `assets/make-icon.py` | Makes every icon |
+| `build.mjs` | `npm ci && npm run build` writes the single file `dist/barquill-v<version>.html`, and the copies for Android, Windows (`dist/tauri`) and the web (`dist/pages`, not published yet) |
 | `android/` | WebView app; `NativeCamera.java` (CameraX picture behind the see-through page, lenses, torch, focus; the page fetches brightness-only frames from `/camera/frame`); bridge `window.BarquillAndroid`; page served by `WebViewAssetLoader`; no INTERNET permission |
+| `desktop/` | Tauri app: `save_file`, `set_theme`, `open_url` (http, https, mailto, tel, sms only); its CSP is in `tauri.conf.json` |
 | `tests/fixtures/` | Test sheet of 14 codes and the script that makes it |
-| `tests/ui/check.mjs` | Photos, live scanning with a simulated camera, themes, no network; run on every build |
-| `tests/smoke/android.sh` | Runs the app on an emulator with a simulated camera |
+| `tests/ui/check.mjs` | Scanning, history, creating, themes, no network; run on every build |
+| `tests/smoke/` | `android.sh` on an emulator with a simulated camera; `windows.mjs` on the portable and installed app |
 
 ## Gotchas
+- The scan verdict's limits (`TESTS` in `create-view.js`) were measured: every clean code type must be "Reliable", and codes weakened by a logo or colours must not be. Re-measure after changing them.
+- A logo over 18 % of the width leaves short links under 30 % of their error correction (unused, `extra.UEC`), which is called risky.
+- IndexedDB writes call `commit()`; without it the last change was lost when the app closed straight away.
+- The portable and the installed Windows app share one history (`%LOCALAPPDATA%\io.github.noelchan127.barquill`).
+- Theme "Same as this device" must pass `null` to `set_theme`: a forced window theme also changes what the page sees as the system theme.
 - `zxing-wasm` downloads its engine from a CDN unless `wasmBinary` is given. Always pass it; the page's CSP blocks all network access anyway.
 - `applicationId` `io.github.noelchan127.barquill.cameratest` is temporary. The final ID and signing key can never change once real builds exist.
 - Every live code needs two matching reads. Damaged PDF417 can be "corrected" into garbage (seen on a real phone); `pdfAgrees()` in `verify.js` uses the engine's unused error correction (`extra.UEC`): under 0.1 is dropped, under 0.3 needs 4 matching reads (in photos: a match at another size, or it is marked unsure). QR, Data Matrix, Aztec and Micro QR gave no wrong reads in the same test, so they are not checked.
 - Android lenses: telephoto lenses are reached by zooming the main logical camera; the phone decides when to switch lens. `findLenses()` builds the buttons from the zoom range, the physical cameras and separately listed back cameras.
 - The Android copy of the page is `dist/android/index.html`; it differs only in `connect-src 'self'`, for `/camera/frame`.
 - A partly visible ITF barcode decodes as a shorter one (seen on a real phone). `minLineCount: 4` stops most of it and other false 1D reads; ITF that is not 14 digits with a valid check digit needs 4 matching reads and is marked unsure.
-- Android zoom: discs on the right (`#lenses`, the lit one shows the exact zoom) plus pinch; there is no slider (the web version keeps one). The results list snaps so no result rests half cut off.
-- `Handover.java` passes results to the phone's own apps by intent, only on a tap and without permissions. Only http/https links can be opened.
+- Android zoom: discs on the right (`#lenses`, the lit one shows the exact zoom) plus pinch; there is no slider (the web version keeps one).
+- `Handover.java` passes results to the phone's own apps by intent, only on a tap and without permissions. Only http/https links can be opened. `MainActivity` serves pictures shared to the app from `/opened/<n>`.
 - Test fixtures use made-up data only (example.com, 0491 570 156/157 reserved for fiction).
 - Blur makes the engine guess wrong characters that still pass a barcode's own check, repeatedly (seen on a real phone). `src/bars.js` draws the bars the text should have (EAN, UPC, Code 39, Code 93, Code 128, Codabar, ITF; checked against zint in `tests/bars.test.mjs`) and `src/verify.js` fits them to the picture, allowing for blur and curved packs. A mismatch is dropped; Code 128 drawn in an unusual way counts as unknown and needs 4 matching reads. ITF also needs clear ends. Don't loosen the limits without measuring. The engine gives UPC-E in its long form.
 - Matching reads may be up to 10 s apart; 3 s made PDF417 get missed.
 - Web and Windows camera choice: `facingMode: environment` gives the ultra-wide (no torch or zoom) on the Galaxy S24 Ultra, so `openCamera()` picks the lowest-numbered back camera. The torch button switches to that camera if the current one has no torch. The user's own choice is remembered by label (`bq-camera`).
 - Test builds show the CI run number as the build; the version stays the same.
 - UPC-A reads as EAN-13 with a leading zero; `add()` in `main.js` turns it back.
-- "Copy report" must never include the contents of scanned codes.
+- "Copy problem report" must never include the contents of scanned codes.

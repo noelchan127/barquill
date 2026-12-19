@@ -27,7 +27,7 @@ export function toSvg(m, mm) {
   const l = layout(m), n = (v) => Number(v.toFixed(3)); let d = '';
   bars(m, l, (x, y, w, h) => { d += `M${x} ${y}h${w}v${h}h-${w}z`; });
   let out = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(l.w)} ${n(l.h)}" width="${n(l.w * mm)}mm" height="${n(l.h * mm)}mm" shape-rendering="crispEdges"><rect width="${n(l.w)}" height="${n(l.h)}" fill="${m.bg}"/><path fill="${m.fg}" d="${d}"/>`;
-  if (l.hole) { const { size, c, cy } = l.hole, s = fitLogo(m.logo, size); out += `<image x="${n(c - s.w / 2)}" y="${n(cy - s.h / 2)}" width="${n(s.w)}" height="${n(s.h)}" href="${m.logo.data}"${m.logo.round ? ' style="clip-path:circle(50%)"' : ''}/>`; }
+  if (l.hole) { const { size, c, cy } = l.hole, s = fitLogo(m.logo, size); out += `<image x="${n(c - s.w / 2)}" y="${n(cy - s.h / 2)}" width="${n(s.w)}" height="${n(s.h)}" href="${m.logo.data}"${m.logo.round ? ' preserveAspectRatio="xMidYMid slice" clip-path="url(#round)"' : ''}/>${m.logo.round ? `<clipPath id="round"><circle cx="${n(c)}" cy="${n(cy)}" r="${n(size / 2)}"/></clipPath>` : ''}`; }
   if (l.text) out += `<text x="${n(l.w / 2)}" y="${n(l.edge + l.tall + l.text)}" text-anchor="middle" font-family="${esc(FONT)}" font-size="${n(l.text)}" fill="${m.fg}" textLength="${n(Math.min(m.grid.w, m.caption.length * l.text * 0.72))}">${esc(m.caption)}</text>`;
   return out + '</svg>';
 }

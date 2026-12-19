@@ -7,6 +7,6 @@ ffmpeg -v error -y -loop 1 -i tests/fixtures/test-sheet.png -t 8 -r 15 \
   -c:v mjpeg -q:v 4 -pix_fmt yuvj420p "$1"
 mkdir -p tests/ui/out
 # One picture as the Android shell delivers it: brightness only, 1920x1080, turned as a phone's sensor sees it.
-ffmpeg -v error -y -i tests/fixtures/test-sheet.png -frames:v 1 -vf "scale=1080:-2,pad=1080:1920:0:(oh-ih)/2:white,transpose=2" -pix_fmt gray -f rawvideo tests/ui/out/frame.gray
+ffmpeg -v error -y -i tests/fixtures/test-sheet.png -frames:v 1 -vf "scale=1000:-2,pad=1080:1920:40:(oh-ih)/2:white,transpose=2" -pix_fmt gray -f rawvideo tests/ui/out/frame.gray
 # The right-hand half of the sheet's ITF barcode.
 ffmpeg -v error -y -i tests/fixtures/test-sheet.png -frames:v 1 -vf "crop=iw*0.17:ih*0.1:iw*0.11:ih*0.85" tests/ui/out/cut.png

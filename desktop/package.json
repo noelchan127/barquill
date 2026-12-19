@@ -1,0 +1,12 @@
+{
+  "name": "barquill-windows",
+  "private": true,
+  "description": "Windows app for Barquill (Tauri). The version comes from ../package.json.",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "build": "tauri build --bundles nsis"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0"
+  }
+}

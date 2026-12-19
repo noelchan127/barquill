@@ -1,21 +1,38 @@
 #!/bin/bash
-# Installs the app on an emulator with a simulated camera and checks that live scanning runs.
+# Installs the app on an emulator with a simulated camera; checks live scanning, making a code, and a picture shared from the gallery.
 set -e
-APK="$1"; PKG=$(echo io.github.noelchan127.barquill.cameratest); mkdir -p results
+APK="$1"; PKG=io.github.noelchan127.barquill.cameratest; mkdir -p results
+dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true; adb shell cat /sdcard/ui.xml > results/ui.xml 2>/dev/null || true; }
+seen() { for i in $(seq 1 "${2:-20}"); do dump; grep -q "$1" results/ui.xml && return 0; sleep 3; done; return 1; }
+shot() { adb exec-out screencap -p > "results/$1.png"; }
+# Taps the middle of the first thing on screen with this text.
+tap() { local b; b=$(grep -o "\(text\|content-desc\)=\"$1\"[^>]*bounds=\"[^\"]*\"" results/ui.xml | head -1 | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | tr -c '0-9\n' ' '); set -- $b; [ -n "$4" ] && adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); }
+fail() { echo "::error::$1"; grep -o '\(text\|content-desc\)="[^"]\+"' results/ui.xml | head -40; grep -E 'FATAL EXCEPTION|AndroidRuntime|chromium.*(Uncaught|Error)' results/logcat.txt | head -30; shot failed; exit 1; }
+log() { adb logcat -d > results/logcat.txt; }
+
 adb install -r "$APK"
 adb shell pm grant $PKG android.permission.CAMERA
 adb logcat -c
 adb shell am start -W -n $PKG/io.github.noelchan127.barquill.MainActivity
-ok=
-for i in $(seq 1 24); do
-  sleep 5
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-  adb shell cat /sdcard/ui.xml > results/ui.xml 2>/dev/null || true
-  if grep -q 'looks per second' results/ui.xml; then ok=1; break; fi
-done
-adb exec-out screencap -p > results/android.png
-adb logcat -d > results/logcat.txt
-grep -o 'Picture [^"]*looks per second[^"]*' results/ui.xml | head -1 || true
-grep -E 'FATAL EXCEPTION|chromium.*(Uncaught|Error)' results/logcat.txt | head -20 || true
-[ -n "$ok" ] || { echo "::error::Live scanning did not start"; grep -o 'text="[^"]*"' results/ui.xml | head -30; exit 1; }
-echo "ok: live scanning runs in the Android app"
+seen 'Camera on, looking for codes' 40 || { log; fail "Live scanning did not start"; }
+shot scan; echo "::notice::ok Android: live scanning runs"
+
+tap 'Create' || fail "No Create button"; seen 'Web address' || { log; fail "The Create screen did not open"; }
+grep -q 'Camera on' results/ui.xml && fail "The camera is still on behind the Create screen"
+tap 'Phone' || true; tap 'Text' || true; sleep 1; dump
+field=$(grep -o 'class="android.widget.EditText"[^>]*bounds="[^"]*"' results/ui.xml | head -1 | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | tr -c '0-9\n' ' '); set -- $field
+[ -n "$4" ] || { log; fail "No box to type in"; }
+adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 2; adb shell input text 'hello'; sleep 1; adb shell input keyevent 4
+seen 'Reliable' || { log; fail "The code was not made"; }
+shot create; echo "::notice::ok Android: code made and checked"
+
+adb shell input keyevent 4; seen 'Camera on, looking for codes' || { log; fail "Back did not return to the camera"; }
+echo "::notice::ok Android: Back returns to the camera"
+
+adb push tests/fixtures/everyday-sheet.png /sdcard/Pictures/sheet.png >/dev/null
+adb shell content call --uri content://media --method scan_file --arg /storage/emulated/0/Pictures/sheet.png >/dev/null; sleep 2
+id=$(adb shell content query --uri content://media/external/images/media --projection _id | grep -o '_id=[0-9]*' | tail -1 | cut -d= -f2)
+adb shell am start -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM "content://media/external/images/media/$id" --grant-read-uri-permission -n $PKG/io.github.noelchan127.barquill.MainActivity
+seen 'codes found' || { log; fail "A shared picture was not scanned"; }
+shot shared; echo "::notice::ok Android: picture shared from the gallery scanned ($(grep -o '[0-9]* codes found' results/ui.xml | head -1))"
+log; ! grep -q "FATAL EXCEPTION" results/logcat.txt || fail "The app crashed"

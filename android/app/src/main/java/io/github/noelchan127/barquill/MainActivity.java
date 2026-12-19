@@ -2,19 +2,22 @@
  * Barquill — Android app shell.
  * Copyright (C) 2026 Noel Chan. GNU GPL v3 or later; see LICENSE.
  *
- * Shows the page (bundled in assets) in a WebView and puts the camera picture behind it, and gives it the photo picker, the clipboard and
- * system bars that match its theme. The app has no INTERNET permission.
+ * Shows the page (bundled in assets) in a WebView and puts the camera picture behind it. Gives the page the photo picker, saving and
+ * sharing, the clipboard, pictures shared from other apps, and system bars that match its theme. No INTERNET permission.
  */
 package io.github.noelchan127.barquill;
 
 import android.Manifest;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
-import android.content.res.Configuration;
 import android.content.ClipboardManager;
+import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Base64;
 import android.view.HapticFeedbackConstants;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -26,12 +29,17 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 
 import androidx.activity.ComponentActivity;
+import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.camera.view.PreviewView;
+import androidx.core.content.FileProvider;
+import androidx.core.content.IntentCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -40,7 +48,14 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewClientCompat;
 
+import org.json.JSONArray;
+
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
 
 public class MainActivity extends ComponentActivity {
     private static final String HOST = "appassets.androidplatform.net";
@@ -60,16 +75,78 @@ public class MainActivity extends ComponentActivity {
 
     // Android's own photo picker: the app only ever sees the photos picked, so it needs no storage permission.
     private final ActivityResultLauncher<PickVisualMediaRequest> pickPhotos = registerForActivityResult(
-            new ActivityResultContracts.PickMultipleVisualMedia(20), uris -> {
-                if (photoCallback != null) photoCallback.onReceiveValue(uris.toArray(new Uri[0]));
-                photoCallback = null;
-            });
+            new ActivityResultContracts.PickMultipleVisualMedia(20), this::picked);
+    private final ActivityResultLauncher<PickVisualMediaRequest> pickPhoto = registerForActivityResult(
+            new ActivityResultContracts.PickVisualMedia(), uri -> picked(uri == null ? new ArrayList<>() : List.of(uri)));
+    // For restoring a backup.
+    private final ActivityResultLauncher<String[]> pickDocument = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(), uri -> picked(uri == null ? new ArrayList<>() : List.of(uri)));
+
+    private void picked(List<Uri> uris) {
+        if (photoCallback != null) photoCallback.onReceiveValue(uris.toArray(new Uri[0]));
+        photoCallback = null;
+    }
+
+    // Saving: Android's own "Save to" screen, where the user picks the folder and name.
+    private byte[] toSave;
+    private final ActivityResultLauncher<Intent> saveAs = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), this::saveTo);
+
+    private void saveTo(ActivityResult result) {
+        Uri to = result.getData() == null ? null : result.getData().getData();
+        byte[] bytes = toSave;
+        toSave = null;
+        if (result.getResultCode() != RESULT_OK || to == null || bytes == null) return;
+        try (OutputStream out = getContentResolver().openOutputStream(to, "wt")) {
+            out.write(bytes);
+            say("Saved");
+        } catch (Exception e) { say("Could not save: " + e.getMessage()); }
+    }
+
+    private void say(String text) { runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_SHORT).show()); }
+
+    private static String safeName(String name) { return name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_"); }
+
+    // Pictures shared to the app, waiting for the page to collect them.
+    private final List<Uri> opened = new ArrayList<>();
+    private int collected;
+
+    private void takeShared(Intent i) {
+        if (i == null) return;
+        synchronized (opened) {
+            if (Intent.ACTION_SEND.equals(i.getAction())) {
+                Uri u = IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri.class);
+                if (u != null) opened.add(u);
+            } else if (Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())) {
+                ArrayList<Uri> all = IntentCompat.getParcelableArrayListExtra(i, Intent.EXTRA_STREAM, Uri.class);
+                if (all != null) opened.addAll(all.subList(0, Math.min(all.size(), 20)));
+            }
+        }
+    }
+
+    private WebResourceResponse serveOpened(String path) {
+        try {
+            Uri u;
+            synchronized (opened) { u = opened.get(Integer.parseInt(path)); }
+            // Only content the sharing app offers, never a path into this app's own files.
+            if (!"content".equals(u.getScheme())) return null;
+            return new WebResourceResponse(getContentResolver().getType(u), null, getContentResolver().openInputStream(u));
+        } catch (Exception e) { return null; }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        takeShared(intent);
+        web.evaluateJavascript("window.__opened && window.__opened()", null);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         openedAt = android.os.SystemClock.elapsedRealtime();
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (savedInstanceState == null) takeShared(getIntent());
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         root = new FrameLayout(this);
         web = new WebView(this);
@@ -81,7 +158,11 @@ public class MainActivity extends ComponentActivity {
         String[] r = getPreferences(MODE_PRIVATE).getString("picture", "0,0,-1,-1").split(",");
         root.addView(picture, place(Integer.parseInt(r[0]), Integer.parseInt(r[1]), Integer.parseInt(r[2]), Integer.parseInt(r[3])));
         web.setBackgroundColor(Color.TRANSPARENT);
-        camera = new NativeCamera(this, picture, () -> web.evaluateJavascript("window.__cameraChanged && window.__cameraChanged()", null));
+        camera = new NativeCamera(this, picture, () -> {
+            if (camera.running()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            web.evaluateJavascript("window.__cameraChanged && window.__cameraChanged()", null);
+        });
         if (camera.allowed()) camera.start(); else askCamera.launch(Manifest.permission.CAMERA);
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
@@ -100,7 +181,8 @@ public class MainActivity extends ComponentActivity {
 
         WebViewAssetLoader loader = new WebViewAssetLoader.Builder().setDomain(HOST)
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
-                .addPathHandler("/camera/", path -> camera.serveFrame()).build();
+                .addPathHandler("/camera/", path -> camera.serveFrame())
+                .addPathHandler("/opened/", this::serveOpened).build();
         web.setWebViewClient(new WebViewClientCompat() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -121,12 +203,24 @@ public class MainActivity extends ComponentActivity {
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (photoCallback != null) photoCallback.onReceiveValue(null);
                 photoCallback = callback;
-                pickPhotos.launch(new PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build());
+                PickVisualMediaRequest images = new PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build();
+                try {
+                    if (String.join(",", params.getAcceptTypes()).contains("json")) pickDocument.launch(new String[]{"application/json", "text/*", "application/octet-stream"});
+                    else if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) pickPhotos.launch(images);
+                    else pickPhoto.launch(images);
+                } catch (ActivityNotFoundException e) { say("No app on this phone can pick files"); picked(new ArrayList<>()); }
                 return true;
             }
         });
         web.addJavascriptInterface(new Bridge(), "BarquillAndroid");
         web.loadUrl(START_URL);
+        // Back closes what is open on the page first, then returns to the Scan screen, then leaves the app.
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                web.evaluateJavascript("window.__back ? window.__back() : ''", r -> { if (!"\"1\"".equals(r)) moveTaskToBack(true); });
+            }
+        });
     }
 
     private static FrameLayout.LayoutParams place(int left, int top, int width, int height) {
@@ -166,6 +260,48 @@ public class MainActivity extends ComponentActivity {
         @JavascriptInterface
         public void startCamera() {
             runOnUiThread(() -> { if (camera.allowed()) camera.start(); else askCamera.launch(Manifest.permission.CAMERA); });
+        }
+
+        @JavascriptInterface
+        public void pauseCamera() { runOnUiThread(camera::pause); }
+
+        @JavascriptInterface
+        public String takeOpened() {
+            JSONArray a = new JSONArray();
+            synchronized (opened) { for (; collected < opened.size(); collected++) a.put("/opened/" + collected); }
+            return a.toString();
+        }
+
+        @JavascriptInterface
+        public void saveFile(String base64, String name, String type) {
+            byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+            runOnUiThread(() -> {
+                toSave = bytes;
+                try {
+                    saveAs.launch(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, safeName(name)));
+                } catch (ActivityNotFoundException e) { toSave = null; say("No app on this phone can save files"); }
+            });
+        }
+
+        @JavascriptInterface
+        public void shareFile(String base64, String name, String type) {
+            try {
+                File dir = new File(getCacheDir(), "shared");
+                File[] old = dir.listFiles();
+                if (old != null) for (File f : old) f.delete();
+                dir.mkdirs();
+                File f = new File(dir, safeName(name));
+                try (FileOutputStream out = new FileOutputStream(f)) { out.write(Base64.decode(base64, Base64.DEFAULT)); }
+                Uri u = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".files", f);
+                Intent i = new Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                i.setClipData(ClipData.newRawUri(null, u)); // lets the share sheet show the picture
+                runOnUiThread(() -> startActivity(Intent.createChooser(i, null)));
+            } catch (Exception e) { say("Could not share: " + e.getMessage()); }
+        }
+
+        @JavascriptInterface
+        public void shareText(String text) {
+            runOnUiThread(() -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)));
         }
 
         /** Where the page shows the camera picture, in screen pixels. */

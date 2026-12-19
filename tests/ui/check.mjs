@@ -1,4 +1,4 @@
-// Automated check, run on every build: photo scanning, live scanning with a simulated camera, themes, no network, no errors.
+// Automated check, run on every build: scanning photos and a simulated camera, history, creating, themes, no network, no errors.
 // Usage: node tests/ui/check.mjs <chrome> <page.html> <camera.mjpeg>
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,49 +11,53 @@ let failed = 0;
 const check = (ok, text) => { console.log((ok ? 'ok    ' : 'FAIL  ') + text); if (!ok) failed++; };
 const url = 'file://' + path.resolve(page);
 
+const ready = (p) => p.waitForFunction(() => window.__barquill.state.engine && window.__barquill.loaded, null, { timeout: 30000 });
+const closed = (p) => p.waitForFunction(() => document.querySelector('#card').hidden);
 async function open(args, viewport) {
   const browser = await chromium.launch({ executablePath: chrome, args });
-  const p = await browser.newPage({ viewport, deviceScaleFactor: 2 });
+  const p = await browser.newPage({ viewport, deviceScaleFactor: 2, isMobile: viewport.width < 600, hasTouch: viewport.width < 600 });
   const problems = [], network = [];
   p.on('pageerror', (e) => problems.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
   p.on('request', (r) => { if (!/^(file|blob|data):/.test(r.url())) network.push(r.url()); });
-  await p.goto(url); await p.waitForFunction(() => window.__barquill.engine, null, { timeout: 30000 });
+  await p.goto(url); await ready(p);
   return { browser, p, problems, network };
 }
-const results = (p) => p.evaluate(() => window.__barquill.results.map((r) => ({ text: r.text, format: r.format })));
+const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) => ({ text: r.text, format: r.format })));
 
 { // 1. Photo, no camera
   const { browser, p, problems, network } = await open([], { width: 412, height: 883 });
   await p.setInputFiles('#file', 'tests/fixtures/test-sheet.png');
-  await p.waitForFunction(() => window.__barquill.results.length > 0, null, { timeout: 60000 });
+  await p.waitForFunction(() => window.__barquill.state.session.length > 0, null, { timeout: 60000 });
   const got = await results(p);
   for (const w of want) check(got.some((g) => g.text === w.text), `photo: ${w.title}`);
   check(got.length === want.length, `photo: ${want.length} codes, no extras (${got.length})`);
   if (got.length !== want.length) console.log(got);
-  for (const t of ['light', 'dark']) { while (!(await p.textContent('#theme')).endsWith(t)) await p.click('#theme'); check(await p.evaluate(() => document.documentElement.dataset.theme) === t, `theme: ${t}`); await p.screenshot({ path: `tests/ui/out/photo-${t}.png` }); }
+  await p.waitForTimeout(2600); await p.screenshot({ path: 'tests/ui/out/photo.png' });
+  for (const t of ['light', 'dark']) { await p.click('#to-settings'); await p.selectOption('#themeChoice', t); check(await p.evaluate(() => document.documentElement.dataset.theme) === t, `theme: ${t}`); for (const s of ['settings', 'history', 'create']) { await p.click('#to-' + s); await p.waitForTimeout(250); check(await p.evaluate((x) => { const e = document.getElementById(x); return e.scrollWidth <= e.clientWidth + 1; }, s), `${s}: nothing sticks out`); await p.screenshot({ path: `tests/ui/out/${s}-${t}.png` }); } }
   check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'phone width: nothing sticks out');
   check(!problems.length, 'no page errors ' + problems.join(' | ')); check(!network.length, 'no network requests ' + network.join(' '));
   await browser.close();
 }
 { // 2. Live, simulated camera
   const { browser, p, problems, network } = await open(['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${path.resolve(camera)}`], { width: 412, height: 883 });
-  await p.waitForFunction(() => window.__barquill.results.length >= 3, null, { timeout: 60000 }).catch(() => {});
+  await p.waitForFunction(() => window.__barquill.state.session.length >= 3, null, { timeout: 60000 }).catch(() => {});
   await p.waitForTimeout(1500);
   const got = await results(p);
   check(got.length >= 3, `live camera: ${got.map((g) => g.format).join(', ')}`);
   check(got.every((g) => want.some((w) => w.text === g.text)), 'live camera: nothing misread');
-  console.log('      ' + await p.textContent('#stats'));
+  check(await p.evaluate(() => window.__barquill.app.history.items.length) === got.length, 'live camera: everything saved to history');
+  await p.click('#to-history'); await p.waitForTimeout(300); check(await p.evaluate(() => !window.__barquill.state.stream), 'camera is switched off on other screens'); await p.click('#to-scan'); await p.waitForFunction(() => window.__barquill.state.running, null, { timeout: 10000 }).catch(() => {}); check(await p.evaluate(() => window.__barquill.state.running), 'camera comes back');
   await p.screenshot({ path: 'tests/ui/out/live.png' });
   check(!problems.length, 'no page errors ' + problems.join(' | ')); check(!network.length, 'no network requests ' + network.join(' '));
   await browser.close();
 }
 { // 3. Camera choice, torch and haptics, on an imitation of the Galaxy S24 Ultra's cameras
   const browser = await chromium.launch({ executablePath: chrome });
-  const p = await browser.newPage({ viewport: { width: 412, height: 883 } });
+  const p = await browser.newPage({ viewport: { width: 412, height: 883 }, isMobile: true, hasTouch: true });
   await p.addInitScript(() => {
     const cams = [['1', 'camera 1, facing front'], ['3', 'camera 3, facing front'], ['2', 'camera 2, facing back'], ['0', 'camera 0, facing back']];
     let allowed = false; window.torch = false; window.buzzes = [];
-    window.BarquillAndroid = { haptic: (k) => window.buzzes.push(k), setBarsDark() {}, copy(t) { window.copied = t; }, device: () => 'imitation' };
+    window.BarquillAndroid = { takeOpened: () => '[]', haptic: (k) => window.buzzes.push(k), setBarsDark() {}, copy(t) { window.copied = t; }, device: () => 'imitation' };
     const md = navigator.mediaDevices || {};
     Object.defineProperty(navigator, 'mediaDevices', { value: md, configurable: true });
     md.enumerateDevices = async () => cams.map(([id, label]) => ({ kind: 'videoinput', deviceId: allowed ? id : '', label: allowed ? label : '' }));
@@ -71,24 +75,24 @@ const results = (p) => p.evaluate(() => window.__barquill.results.map((r) => ({ 
     };
   });
   await p.goto(url);
-  const label = () => p.evaluate(() => window.__barquill.track && window.__barquill.track.label);
+  const label = () => p.evaluate(() => window.__barquill.state.track && window.__barquill.state.track.label);
   await p.waitForSelector('#zoomWrap:not([hidden])', { timeout: 20000 });
   check(await label() === 'camera 0, facing back', 'camera: main back camera chosen');
   await p.click('#torch'); await p.waitForFunction(() => window.torch === true, null, { timeout: 5000 }).catch(() => {});
   check(await p.evaluate(() => window.torch), 'torch: turns on'); check((await p.getAttribute('#torch', 'aria-pressed')) === 'true', 'torch: button shows it is on');
   await p.screenshot({ path: 'tests/ui/out/torch.png' });
   await p.click('#torch'); await p.waitForTimeout(100); check(!(await p.evaluate(() => window.torch)), 'torch: turns off');
-  await p.selectOption('#cam', '2'); await p.waitForFunction(() => window.__barquill.track && window.__barquill.track.label.startsWith('camera 2')); await p.waitForTimeout(1300);
+  await p.selectOption('#cam', '2'); await p.waitForFunction(() => window.__barquill.state.track && window.__barquill.state.track.label.startsWith('camera 2')); await p.waitForTimeout(1300);
   await p.click('#torch'); await p.waitForFunction(() => window.torch === true, null, { timeout: 8000 }).catch(() => {});
   check(await p.evaluate(() => window.torch) && await label() === 'camera 0, facing back', 'torch: switches from a camera without one');
-  await p.evaluate(() => { window.buzzes.length = 0; }); await p.click('#clear'); await p.click('#report');
+  await p.evaluate(() => { window.buzzes.length = 0; }); await p.click('#to-settings'); await p.click('#report');
   check((await p.evaluate(() => window.buzzes.join())) === 'tap,tap', 'haptics: one tick per button');
-  check((await p.evaluate(() => window.copied)).includes('Torch: true'), 'report mentions the torch');
+  check((await p.evaluate(() => window.copied)).startsWith('Barquill '), 'problem report copied');
   await browser.close();
 }
 { // 4. Android shell's camera, imitated: pictures in sensor orientation, lenses, torch, tap to focus
   const browser = await chromium.launch({ executablePath: chrome });
-  const p = await browser.newPage({ viewport: { width: 412, height: 883 }, deviceScaleFactor: 2 });
+  const p = await browser.newPage({ viewport: { width: 412, height: 883 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const problems = []; p.on('pageerror', (e) => problems.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
   const frame = fs.readFileSync('tests/ui/out/frame.gray');
   await p.route('**/*', (r) => (r.request().url().includes('/camera/frame')
@@ -97,15 +101,15 @@ const results = (p) => p.evaluate(() => window.__barquill.results.map((r) => ({ 
   await p.addInitScript(() => {
     const s = { state: 'running', error: '', info: 'imitation', firstPicture: 400, lens: '1×', lenses: ['0.6×', '1×', '3×', '5×'], torch: true, torchOn: false, zoom: 1, minZoom: 0.6, maxZoom: 10 };
     window.calls = []; const change = (o) => { Object.assign(s, o); window.__cameraChanged(); };
-    window.BarquillAndroid = { cameraState: () => JSON.stringify(s), startCamera() {}, sinceStart: () => 700, setCameraRect: (...a) => { window.rect = a; }, haptic() {}, setBarsDark() {}, device: () => 'imitation',
+    window.BarquillAndroid = { cameraState: () => JSON.stringify(s), startCamera() { change({ state: 'running' }); }, pauseCamera() { change({ state: 'paused', torchOn: false }); window.pauses = (window.pauses || 0) + 1; }, takeOpened: () => { const o = window.give || []; window.give = []; return JSON.stringify(o); }, saveFile: (d, n, t) => window.calls.push([n, t, d.length > 100]), shareFile() {}, shareText() {}, sinceStart: () => 700, setCameraRect: (...a) => { window.rect = a; }, haptic() {}, setBarsDark() {}, device: () => 'imitation',
       copy: (t) => { window.copied = t; }, torch: (on) => change({ torchOn: on }), lens: (l) => change({ lens: l, zoom: parseFloat(l) }), zoom: (z) => change({ zoom: z }), focus: (x, y) => window.calls.push([x, y]) };
   });
   await p.goto('https://appassets.androidplatform.net/assets/index.html');
-  await p.waitForFunction(() => window.__barquill.results.length >= 13, null, { timeout: 30000 }).catch(() => {});
+  await p.waitForFunction(() => window.__barquill.state.session.length >= 13, null, { timeout: 30000 }).catch(() => {});
   const got = await results(p);
-  check(got.length >= 12 && got.every((g) => want.some((w) => w.text === g.text)), `Android camera: ${got.length} of ${want.length} read, nothing misread`);
+  check(got.length >= 12 && got.every((g) => want.some((w) => w.text === g.text)), `Android camera: ${got.length} of ${want.length} read, nothing misread; not read: ${want.filter((w) => !got.some((g) => g.text === w.text)).map((w) => w.title).join(', ')}`);
   check(got.some((g) => g.format === 'PDF417'), 'Android camera: PDF417 read');
-  await p.evaluate(() => { document.querySelector('#stage').style.background = `#ccc`; }); await p.screenshot({ path: 'tests/ui/out/native.png' });
+  await p.evaluate(() => { document.querySelector('#stage').style.background = `#777`; }); await p.screenshot({ path: 'tests/ui/out/native.png' });
   await p.click('#lenses button:nth-child(3)'); check(await p.evaluate(() => document.querySelector('#lenses [aria-pressed=true]').dataset.lens) === '3×', 'lens: 3× chosen and lit');
   await p.evaluate(() => {
     const el = document.querySelector('#stage'), t = (id, x) => new Touch({ identifier: id, target: el, clientX: x, clientY: 200 });
@@ -113,41 +117,40 @@ const results = (p) => p.evaluate(() => window.__barquill.results.map((r) => ({ 
     send('touchstart', 50); send('touchmove', 70); send('touchmove', 100); send('touchend', 0);
   });
   check(await p.evaluate(() => { const b = document.querySelector('#lenses [aria-pressed=true]'); return b.dataset.lens + b.textContent; }) === '5×6×', 'pinch doubles the zoom and the lit button shows it');
-  for (const y of [100, 205, 333, 470]) {
-    await p.evaluate((v) => document.querySelector('#results').scrollTo(0, v), y); await p.waitForTimeout(500);
-    const cut = await p.evaluate(() => { const top = document.querySelector('#results').getBoundingClientRect().top; return [...document.querySelectorAll('#results li')].some((l) => { const r = l.getBoundingClientRect(); return r.top < top - 1 && r.bottom > top + 1; }); });
-    check(!cut, `results list: nothing sliced at the top (scrolled ${y})`);
-  }
-  await p.evaluate(() => { document.querySelector('#results').scrollTo(0, 0); }); await p.screenshot({ path: 'tests/ui/out/zoomed.png' });
+  await p.screenshot({ path: 'tests/ui/out/zoomed.png' });
   await p.click('#torch'); check(await p.getAttribute('#torch', 'aria-pressed') === 'true', 'Android torch icon lights up');
   await p.click('#stage', { position: { x: 200, y: 100 } }); check(await p.evaluate(() => window.calls.join()) === '400,200', 'tap to focus');
   check((await p.evaluate(() => window.rect)).every((x) => Number.isInteger(x)), 'picture placed behind the page');
+  await p.click('#to-history'); check(await p.evaluate(() => window.pauses) === 1 && await p.evaluate(() => !window.__barquill.state.running), 'Android camera pauses on other screens');
+  await p.click('.item-open >> nth=0'); const back = () => p.evaluate(() => window.__back());
+  check(await back() === '1' && !(await p.evaluate(() => document.querySelector('#detail').open)), 'Back closes the details'); check(await back() === '1' && await p.evaluate(() => document.body.dataset.screen) === 'scan', 'Back returns to Scan');
+  await p.waitForFunction(() => window.__barquill.state.running, null, { timeout: 5000 }).catch(() => {}); check(await p.evaluate(() => window.__barquill.state.running), 'Android camera comes back');
+  await back(); check(await back() === '', 'Back leaves the app from Scan');
+  await p.click('#to-settings'); await p.evaluate(() => { window.calls.length = 0; }); await p.click('#backup'); check(/barquill-backup-.*json,application\/json,true/.test(await p.evaluate(() => window.calls.join())), 'backup handed to Android to save');
   check(!problems.length, 'no page errors ' + problems.join(' | '));
   await browser.close();
 }
 { // 4b. Everyday codes: recognised, secrets hidden, handed over only on a tap
   const browser = await chromium.launch({ executablePath: chrome });
-  const p = await browser.newPage({ viewport: { width: 412, height: 883 }, deviceScaleFactor: 2 });
-  await p.addInitScript(() => { window.acts = []; window.BarquillAndroid = { act: (j) => window.acts.push(JSON.parse(j)), haptic() {}, setBarsDark() {}, copy(t) { window.copied = t; }, device: () => 'imitation' }; });
-  await p.goto(url); await p.waitForFunction(() => window.__barquill.engine);
-  await p.setInputFiles('#file', 'tests/fixtures/everyday-sheet.png'); await p.waitForFunction(() => window.__barquill.results.length >= 12, null, { timeout: 30000 }).catch(() => {});
-  const kinds = await p.evaluate(() => window.__barquill.results.map((r) => r.info.kind).sort().join());
-  check(kinds === 'contact,contact,email,event,event,link,otp,phone,place,sms,wifi,wifi', `everyday codes recognised: ${kinds}`);
+  const p = await browser.newPage({ viewport: { width: 412, height: 883 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await p.addInitScript(() => { window.acts = []; window.BarquillAndroid = { takeOpened: () => '[]', act: (j) => window.acts.push(JSON.parse(j)), haptic() {}, setBarsDark() {}, copy(t) { window.copied = t; }, device: () => 'imitation' }; });
+  await p.goto(url); await ready(p);
+  await p.setInputFiles('#file', 'tests/fixtures/everyday-sheet.png'); await p.waitForFunction(() => window.__barquill.state.session.length >= 12, null, { timeout: 30000 }).catch(() => {});
+  const kinds = await p.evaluate(() => [...document.querySelectorAll('#cardList .code-kind')].map((e) => e.textContent).sort().join());
+  check(kinds === 'Calendar event,Calendar event,Contact,Contact,Email,Link,Location,Phone number,Text message,Two-step login code,Wi-Fi,Wi-Fi', `everyday codes recognised: ${kinds}`);
   check(await p.evaluate(() => window.acts.length) === 0, 'nothing opened by itself');
-  const shown = await p.textContent('#list'); check(!shown.includes('not-a-real-password') && !shown.includes('JBSWY3DPEHPK3PXP'), 'passwords and keys hidden');
-  for (const name of ['Join', 'Add contact', 'Add to calendar', 'Open', 'Call', 'Write email', 'Write message', 'Show on map']) await p.click(`#list button:text-is("${name}")`);
+  const shown = await p.textContent('#cardList'); check(!shown.includes('not-a-real-password') && !shown.includes('JBSWY3DPEHPK3PXP'), 'passwords and keys hidden');
+  for (const name of ['Join', 'Add contact', 'Add to calendar', 'Open', 'Call', 'Write email', 'Write message', 'Show on map']) await p.click(`#cardList button:has(span:text-is("${name}"))`);
   check(await p.evaluate(() => window.acts.map((a) => a.type).join()) === 'wifi,contact,event,open,phone,email,sms,place', 'each button hands over the right thing');
-  await p.click('#report'); check(!/Sample|Test Wi|example/.test(await p.evaluate(() => window.copied)), 'report holds no contents');
-  await p.evaluate(() => { document.body.style.gridTemplateRows = 'auto 0 1fr'; document.querySelector('#toast').hidden = true; });
-  await p.setViewportSize({ width: 412, height: 2900 }); await p.screenshot({ path: 'tests/ui/out/everyday.png' });
-  check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'everyday codes fit the width');
+  await p.click('#to-settings'); await p.click('#report'); check(!/Sample|Test Wi|example/.test(await p.evaluate(() => window.copied)), 'report holds no contents');
+  await p.click('#to-history'); check(!/not-a-real-password|JBSWY3DPEHPK3PXP/.test(await p.textContent('#history')), 'history hides passwords and keys');
   await browser.close();
 }
 { // 4c. Blurred product barcodes on curved packs: a wrong number must never be shown (some of these fool the engine)
   const { browser, p } = await open([], { width: 412, height: 883 });
   let right = 0, wrong = 0; const files = fs.readdirSync('tests/fixtures/blurred');
   for (const f of files) {
-    await p.evaluate(() => { document.querySelector('#clear').click(); document.querySelector('#toast').textContent = ''; });
+    await p.evaluate(() => { document.querySelector('#cardClose').click(); document.querySelector('#toast').textContent = ''; });
     await p.setInputFiles('#file', 'tests/fixtures/blurred/' + f);
     await p.waitForFunction(() => /found|No code/.test(document.querySelector('#toast').textContent), null, { timeout: 20000 });
     for (const g of await results(p)) g.text === f.slice(5, 18) ? right++ : wrong++;
@@ -158,8 +161,47 @@ const results = (p) => p.evaluate(() => window.__barquill.results.map((r) => ({ 
 { // 5. A carton barcode cut off at the edge must not be taken for a shorter one
   const { browser, p } = await open([], { width: 412, height: 883 });
   await p.setInputFiles('#file', 'tests/ui/out/cut.png'); await p.waitForTimeout(3000);
-  const got = await p.evaluate(() => window.__barquill.results.map((r) => ({ text: r.text, unsure: r.unsure })));
+  const got = await p.evaluate(() => window.__barquill.state.session.map((r) => ({ text: r.text, unsure: r.unsure })));
   check(got.every((g) => g.unsure), `cut-off ITF: not passed off as a sound code ${JSON.stringify(got)}`);
   await browser.close();
+}
+{ // 6. History: search, filter, note, star, delete and undo, several at once, export, backup and restore, kept after closing
+  const { browser, p, problems, network } = await open([], { width: 412, height: 883 }); const count = () => p.evaluate(() => window.__barquill.app.history.items.length), rows = () => p.locator('#historyList .item').count();
+  const saved = async (sel) => { const [d] = await Promise.all([p.waitForEvent('download'), p.click(sel)]); const f = 'tests/ui/out/' + d.suggestedFilename(); await d.saveAs(f); return f; };
+  await p.setInputFiles('#file', 'tests/fixtures/everyday-sheet.png'); await p.waitForFunction(() => window.__barquill.app.history.items.length >= 12, null, { timeout: 30000 });
+  await p.click('#to-history'); check(await rows() === 12, 'history: all 12 listed');
+  await p.fill('#search', 'robin'); check(await rows() >= 1 && await rows() < 4, 'history: search narrows the list'); await p.fill('#search', 'not-a-real-password'); check(await rows() === 0, 'history: search does not reveal a password'); await p.fill('#search', '');
+  await p.click('#filters button:has(span:text-is("Wi-Fi"))'); check(await rows() === 2, 'history: Wi-Fi filter'); await p.click('#filters button:has(span:text-is("All"))');
+  await p.click('.item-open >> nth=0'); await p.fill('#noteText', 'Front door sign'); await p.click('#detailClose'); check((await p.textContent('#historyList')).includes('Front door sign'), 'history: note kept');
+  await p.click('.star >> nth=0'); check(await p.evaluate(() => window.__barquill.app.history.items[0].fav), 'history: starred');
+  await p.click('.item-open >> nth=1'); await p.screenshot({ path: 'tests/ui/out/detail.png' }); await p.click('#detail button:has(span:text-is("Delete"))'); check(await count() === 11, 'history: deleted'); await p.click('#toast button'); check(await count() === 12, 'history: undo brings it back');
+  await p.click('#chooseStart'); await p.click('.item-open >> nth=1'); await p.click('.item-open >> nth=2'); await p.screenshot({ path: 'tests/ui/out/choose.png' }); await p.click('#chooseDelete'); check(await count() === 10, 'history: two deleted together');
+  await p.reload(); await ready(p); check(await count() === 10, 'history: still there after closing and opening ' + await count()); await p.click('#to-settings');
+  const backup = await saved('#backup'), sheet = await saved('#exportAll'); check(fs.readFileSync(sheet).subarray(0, 2).toString() === 'PK', 'spreadsheet exported');
+  await p.click('#clearAll'); await p.click('#clearYes'); check(await count() === 0, 'history: cleared'); await p.setInputFiles('#restoreFile', backup); await p.waitForTimeout(300); check(await count() === 10 && await p.evaluate(() => window.__barquill.app.history.items.some((i) => i.fav && i.note === 'Front door sign')), 'backup restored with notes and stars');
+  await p.setInputFiles('#restoreFile', sheet); await p.waitForTimeout(300); check(await count() === 10, 'a wrong file changes nothing: ' + await p.textContent('#toast'));
+  await p.uncheck('#saveCodes'); await p.click('#to-scan'); await p.setInputFiles('#file', 'tests/fixtures/test-sheet.png'); await p.waitForFunction(() => window.__barquill.state.session.length > 5, null, { timeout: 30000 }); check(await count() === 10, 'nothing saved when saving is off'); check((await p.textContent('#cardList')).includes('not saved'), 'and the result says so');
+  check(!problems.length, 'no page errors ' + problems.join(' | ')); check(!network.length, 'no network requests ' + network.join(' ')); await browser.close();
+}
+{ // 7. Create: every kind and code type, the verdict, the saved files read back, logo, colours
+  const { browser, p, problems, network } = await open([], { width: 1280, height: 900 }); await p.click('#to-create');
+  const verdict = async () => { await p.waitForTimeout(160); await p.waitForFunction(() => !document.querySelector('#verdict').hidden && /good|risky|bad/.test(document.querySelector('#verdict').className), null, { timeout: 20000 }).catch(() => {}); return p.evaluate(() => document.querySelector('#verdict').dataset.result); };
+  const kind = (n) => p.click(`#kinds button:has-text("${n}")`), fill = async (o) => { for (const k in o) await p.fill(`#fields [name=${k}]`, o[k]); };
+  const KINDS = { Link: { url: 'example.com/menu' }, Text: { text: 'Grüße, 你好, hello' }, 'Wi-Fi': { ssid: 'Test; Wi-Fi', password: 'not-a-real:password' }, Contact: { first: 'Robin', last: 'Sample', phone: '0491 570 156', email: 'robin@example.com' }, Email: { to: 'hello@example.com', subject: 'Hi' }, Phone: { number: '0491 570 156' }, Message: { number: '0491 570 156', body: 'Hello' }, Event: { title: 'Test meeting', start: '2027-01-12T09:00', end: '2027-01-12T10:00' }, Location: { lat: '-37.8183', lon: '144.9671' } };
+  for (const k in KINDS) { await kind(k); await fill(KINDS[k]); check(await verdict() === 'Reliable', `create ${k}: ${await verdict()}`); }
+  await kind('Link'); for (const f of ['MicroQRCode', 'RMQRCode', 'DataMatrix', 'Aztec', 'PDF417', 'QRCode']) { await fill({ url: f === 'MicroQRCode' ? 'a.co' : 'example.com/menu' }); await p.selectOption('#format', f); check(await verdict() === 'Reliable', `create ${f}: ${await verdict()}`); }
+  const readBack = async (sel) => { const [d] = await Promise.all([p.waitForEvent('download'), p.click(sel)]); const f = 'tests/ui/out/' + d.suggestedFilename(); await d.saveAs(f); return f; };
+  await fill({ url: 'example.com/menu' }); await p.setInputFiles('#logoFile', 'assets/icon-1024.png'); await p.waitForSelector('#logoTools:not([hidden])'); check(await verdict() === 'Reliable', 'create: logo at the normal size is reliable'); await p.screenshot({ path: 'tests/ui/out/create-logo.png' });
+  const png = await readBack('#savePng'), svg = await readBack('#saveSvg');
+  await p.evaluate(() => { const e = document.querySelector('#logoSize'); e.value = 25; e.dispatchEvent(new Event('input')); }); check(await verdict() !== 'Reliable', 'create: a logo that is too big is flagged: ' + await verdict()); await p.click('#logoRemove');
+  const colour = (id, v) => p.evaluate(([i, x]) => { const e = document.getElementById(i); e.value = x; e.dispatchEvent(new Event('input')); }, [id, v]);
+  await colour('fg', '#ffe08a'); check(await verdict() !== 'Reliable', 'create: pale code flagged: ' + await verdict()); await colour('fg', '#ffffff'); await colour('bg', '#101010'); check(await verdict() === 'Risky', 'create: light on dark flagged'); await p.click('#colourReset');
+  await kind('Barcode'); const V = { EAN13: '931480708109', EAN8: '9638507', UPCA: '03600029145', UPCE: '0123456', Code128: 'BQ-2026-0042', Code39: 'BQ-42 A', Code93: 'BQ-42A', Codabar: 'A40156B', ITF14: '1931480708109', ITF: '123456' };
+  for (const f in V) { await p.selectOption('#format', f); await fill({ value: V[f] }); check(await verdict() === 'Reliable', `create ${f}: ${await verdict()}`); }
+  await p.selectOption('#format', 'EAN13'); await fill({ value: '9314807081097' }); await p.waitForTimeout(400); check(await p.evaluate(() => document.querySelector('#output').hidden), 'create: wrong check digit refused: ' + await p.textContent('#preview'));
+  check(await p.evaluate(() => window.__barquill.app.history.items.length === 1 && window.__barquill.app.history.items[0].source === 'Created'), 'created code kept in history, once');
+  await p.click('#to-history'); await p.click('.item-open >> nth=0'); await p.click('#detail button:has(span:text-is("Make this code"))'); const again = [await verdict(), await p.inputValue('#fields [name=text]')].join(); check(again === 'Reliable,https://example.com/menu', 'make a saved code again: ' + again);
+  for (const f of [png, svg]) { await p.evaluate(() => { document.querySelector('#cardClose').click(); }); await p.setInputFiles('#file', f); await p.waitForFunction(() => window.__barquill.state.session.length, null, { timeout: 15000 }).catch(() => {}); check((await results(p))[0]?.text === 'https://example.com/menu', `saved ${f.slice(-3).toUpperCase()} with a logo scans`); }
+  check(!problems.length, 'no page errors ' + problems.join(' | ')); check(!network.length, 'no network requests ' + network.join(' ')); await browser.close();
 }
 process.exit(failed ? 1 : 0);

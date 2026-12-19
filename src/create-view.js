@@ -23,7 +23,7 @@ const LINEAR = [['EAN13', 'EAN-13 (shop products)'], ['EAN8', 'EAN-8 (small prod
 const LEVELS = { QRCode: [['L', 'Low, 7%'], ['M', 'Medium, 15%'], ['Q', 'High, 25%'], ['H', 'Highest, 30%']], MicroQRCode: [['L', 'Low, 7%'], ['M', 'Medium, 15%']], RMQRCode: [['M', 'Medium, 15%'], ['H', 'Highest, 30%']], Aztec: [['10%', 'Low, 10%'], ['23%', 'Medium, 23%'], ['36%', 'High, 36%'], ['50%', 'Highest, 50%']], PDF417: [['1', 'Low'], ['3', 'Medium'], ['5', 'High'], ['6', 'Highest']] };
 const QUIET = { QRCode: 4, MicroQRCode: 2, RMQRCode: 2, DataMatrix: 2, Aztec: 2, PDF417: 2 };
 
-let app, kind = 'link', values = {}, square = 'QRCode', linear = 'EAN13', level = 'auto', fg = '#000000', bg = '#ffffff', logo = null, share = 0.2, round = false, size = 1024;
+let app, kind = 'link', values = {}, square = 'QRCode', linear = 'EAN13', level = 'auto', fg = '#000000', bg = '#ffffff', logo = null, share = 0.18, round = false, size = 1024;
 let model = null, made = null, turn = 0;
 const format = () => (kind === 'barcode' ? linear : square);
 const f = () => (values[kind] = values[kind] || (kind === 'wifi' ? { security: 'WPA' } : {}));
@@ -81,7 +81,10 @@ function trim(g, isLinear) {
 
 // ---------------------------------------------------------------- will it scan?
 // The finished picture is read back by the scanner, as it is and the ways real life spoils it.
-const TESTS = [['plain', (m) => toCanvas(m, 6)], ['small', (m) => spoil(toCanvas(m, 6), 2.3 / 6, 0.5)], ['blurred', (m) => spoil(toCanvas(m, 6), 4 / 6, 2.1)], ['dim', (m) => spoil(toCanvas(m, 6), 4 / 6, 0.8, true)], ['tilted', (m) => spoil(toCanvas(m, 6), 4 / 6, 0.6, false, 0.2)]];
+// Limits measured so that every clean code type passes and codes weakened by a logo, colours or size do not. "small" may
+// pass at either of two sizes: one exact size can clash with the picture's pixels, which a moving hand never does for long.
+const at = (px, blur, dim, tilt) => (m) => spoil(toCanvas(m, 6), px / 6, blur, dim, tilt);
+const TESTS = [['plain', [(m) => toCanvas(m, 6)]], ['small', [at(2.3, 0.5), at(2, 0.5)]], ['blurred', [at(4, 1.2)]], ['dim', [at(4, 0.8, true)]], ['tilted', [at(4, 0.6, false, 0.1)]]];
 function spoil(src, scale, blur, dim, tilt = 0) {
   const c = document.createElement('canvas'), pad = 20, w = src.width * scale, h = src.height * scale, over = tilt ? Math.ceil((w + h) * 0.12) : 0; c.width = Math.ceil(w + 2 * (pad + over)); c.height = Math.ceil(h + 2 * (pad + over)); const g = c.getContext('2d');
   g.fillStyle = model.bg; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; if ('filter' in g) g.filter = `blur(${blur}px)`; g.translate(c.width / 2, c.height / 2); g.rotate(tilt); g.drawImage(src, -w / 2, -h / 2, w, h);
@@ -96,15 +99,19 @@ function same(c) {
 }
 async function check(mine) {
   const failed = []; let unused = 1;
-  for (const [name, spoiled] of TESTS) {
-    const bitmap = await createImageBitmap(spoiled(model)); let codes = []; try { codes = (await ask({ type: 'check', bitmap }, [bitmap])).codes; } catch { /* counts as unread */ }
-    if (mine !== turn) return; const hit = codes.find(same); if (!hit) failed.push(name); else if (name === 'plain' && hit.unused !== undefined) unused = hit.unused;
+  for (const [name, ways] of TESTS) {
+    let hit;
+    for (const way of ways) {
+      let codes = []; try { const bitmap = await createImageBitmap(way(model)); codes = (await ask({ type: 'check', bitmap }, [bitmap])).codes; } catch { /* counts as unread */ }
+      if (mine !== turn) return; hit = codes.find(same); if (hit) break;
+    }
+    if (!hit) failed.push(name); else if (name === 'plain' && hit.unused !== undefined) unused = hit.unused;
     if (name === 'plain' && !hit) break;
   }
   const why = [], k = contrast(fg, bg), light = brightness(fg) > brightness(bg);
   if (failed.includes('plain')) { verdict('bad', 'Won’t scan', [k < 3 ? 'The two colours are too alike. Make the code darker or the background lighter.' : model.logo ? 'The logo covers too much. Make it smaller, or choose stronger error correction.' : 'Use darker bars on a lighter background.']); return; }
   if (light) why.push('Light on dark: many scanners cannot read this. Swap the colours.'); else if (k < 4.5) why.push('The colours are close together, so it may fail in poor light.');
-  if (model.logo && unused < 0.35) why.push('The logo uses up most of the error correction, so a scratch or dirt could stop it scanning. Make it smaller.');
+  if (model.logo && unused < 0.3) why.push('The logo uses up most of the error correction, so a scratch or dirt could stop it scanning. Make it smaller.');
   const n = { small: 'when small', blurred: 'when blurred', dim: 'in poor light', tilted: 'at an angle' }, f2 = failed.map((x) => n[x]); if (f2.length) why.push(`It did not scan ${f2.length > 1 ? f2.slice(0, -1).join(', ') + ' or ' + f2.at(-1) : f2[0]}. Print it larger${model.logo ? ', or make the logo smaller' : ''}.`);
   verdict(why.length ? 'risky' : 'good', why.length ? 'Risky' : 'Reliable', why.length ? why : ['It scanned as it is, and when small, blurred, dim and tilted.']);
 }
@@ -134,7 +141,8 @@ async function addLogo(file) {
 // From History: the same content again, in the same kind of code where it can be made.
 export function fill(x) {
   const line = LINEAR.find((l) => l[0] === x.format), sq = SQUARE.find((l) => l[0] === x.format); kind = line ? 'barcode' : 'text';
-  if (line) { const long = x.format === 'UPCE' && x.text.length > 8; linear = long ? 'UPCA' : x.format; values.barcode = { value: long ? x.text.slice(-12) : x.text }; } // a scanned UPC-E comes as the UPC-A it stands for else { square = sq ? x.format : 'QRCode'; values.text = { text: x.text }; }
+  // A scanned UPC-E comes as the UPC-A it stands for.
+  if (line) { const long = x.format === 'UPCE' && x.text.length > 8; linear = long ? 'UPCA' : x.format; values.barcode = { value: long ? x.text.slice(-12) : x.text }; } else { square = sq ? x.format : 'QRCode'; values.text = { text: x.text }; }
   form(); make();
 }
 export function enter() { if (!$('kinds').children.length) form(); change(); }

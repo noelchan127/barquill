@@ -1,1 +1,4 @@
-<resources><string name="app_name">Barquill test</string></resources>
+<resources>
+    <string name="app_name">Barquill test</string>
+    <string name="share_label">Scan with Barquill</string>
+</resources>

@@ -28,7 +28,7 @@ document.addEventListener('click', (e) => { if (e.isTrusted && e.target.closest(
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 const isDark = () => { const t = load('bq-theme') || 'auto'; return t === 'auto' ? darkQuery.matches : t === 'dark'; };
 function bars() { if (host) { const s = getComputedStyle(document.documentElement); host.setBarsDark(isDark(), s.getPropertyValue('--bar').trim()); } }
-function theme() { document.documentElement.dataset.theme = isDark() ? 'dark' : 'light'; document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--bar').trim(); bars(); if (desk) desk.invoke('set_theme', { dark: isDark() }).catch(() => {}); }
+function theme() { document.documentElement.dataset.theme = isDark() ? 'dark' : 'light'; document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--bar').trim(); bars(); if (desk) desk.invoke('set_theme', { dark: (load('bq-theme') || 'auto') === 'auto' ? null : isDark() }).catch(() => {}); }
 darkQuery.addEventListener('change', theme);
 
 // ---------------------------------------------------------------- settings
