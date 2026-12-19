@@ -44,14 +44,19 @@ jobs:
         with: { name: web, path: web-dist }
       # The same temporary key each time, so a new test build installs over the last one.
       - uses: actions/cache@v4
-        with: { path: ~/.android/debug.keystore, key: test-signing-key }
+        with: { path: test-key.jks, key: test-signing-key-v2 }
+      - run: |
+          [ -f test-key.jks ] || keytool -genkeypair -keystore test-key.jks -storepass barquilltest -keypass barquilltest -alias test -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Barquill test builds"
+          echo "ANDROID_KEYSTORE_FILE=$PWD/test-key.jks" >> "$GITHUB_ENV"
       - name: Build the APK
+        env: { ANDROID_KEYSTORE_PASSWORD: barquilltest, ANDROID_KEY_ALIAS: test, ANDROID_KEY_PASSWORD: barquilltest } # throwaway test key, not the release key
         run: |
           mkdir -p android/app/src/main/assets out
           cp web-dist/android/index.html android/app/src/main/assets/index.html
           (cd android && gradle assembleRelease --no-daemon --stacktrace)
           cp android/app/build/outputs/apk/release/app-release.apk "out/barquill-test-build-${{ github.run_number }}.apk"
           "$ANDROID_HOME"/build-tools/36.0.0/aapt2 dump permissions out/*.apk
+          "$ANDROID_HOME"/build-tools/36.0.0/apksigner verify --print-certs out/*.apk | grep SHA-256
           ! "$ANDROID_HOME"/build-tools/36.0.0/aapt2 dump permissions out/*.apk | grep -q android.permission.INTERNET
       - uses: actions/upload-artifact@v7
         with: { name: 'barquill-test-build-${{ github.run_number }}', path: out/*.apk, if-no-files-found: error }
