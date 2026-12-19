@@ -8,7 +8,6 @@ import android.content.pm.PackageManager;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.os.Build;
-import android.os.Process;
 import android.os.SystemClock;
 import android.util.Size;
 import android.util.SizeF;
@@ -214,7 +213,7 @@ final class NativeCamera {
                 frameLock.notifyAll();
             }
             if (firstPicture == 0) {
-                firstPicture = Build.VERSION.SDK_INT >= 24 ? SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime() : 1;
+                firstPicture = SystemClock.elapsedRealtime() - MainActivity.openedAt;
                 activity.runOnUiThread(this::publish);
             }
         } finally { image.close(); }

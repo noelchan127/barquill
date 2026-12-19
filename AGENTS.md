@@ -21,7 +21,7 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri, not star
 ## Layout
 | Path | What it is |
 |---|---|
-| `src/` | `index.html` (template), `main.js` (page), `reader-worker.js` (zxing-cpp in a worker) |
+| `src/` | `index.html` (template), `main.js` (page), `reader-worker.js` (zxing-cpp in a worker), `content.js` (what a scanned text is: Wi-Fi, contact, event, link, ...; tested by `tests/content.test.mjs`) |
 | `build.mjs` | `npm ci && npm run build` writes the single file `dist/barquill-v<version>.html` |
 | `android/` | WebView app; `NativeCamera.java` (CameraX picture behind the see-through page, lenses, torch, focus; the page fetches brightness-only frames from `/camera/frame`); bridge `window.BarquillAndroid`; page served by `WebViewAssetLoader`; no INTERNET permission |
 | `tests/fixtures/` | Test sheet of 14 codes and the script that makes it |
@@ -36,6 +36,8 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri, not star
 - The Android copy of the page is `dist/android/index.html`; it differs only in `connect-src 'self'`, for `/camera/frame`.
 - A partly visible ITF barcode decodes as a shorter one (seen on a real phone). `minLineCount: 4` stops most of it and other false 1D reads; ITF that is not 14 digits with a valid check digit needs 6 matching reads and is marked unsure.
 - Android zoom: discs on the right (`#lenses`, the lit one shows the exact zoom) plus pinch; there is no slider (the web version keeps one). The results list snaps so no result rests half cut off.
+- `Handover.java` passes results to the phone's own apps by intent, only on a tap and without permissions. Only http/https links can be opened.
+- Test fixtures use made-up data only (example.com, 0491 570 156/157 reserved for fiction).
 - Matching reads may be up to 10 s apart; 3 s made PDF417 get missed.
 - Web and Windows camera choice: `facingMode: environment` gives the ultra-wide (no torch or zoom) on the Galaxy S24 Ultra, so `openCamera()` picks the lowest-numbered back camera. The torch button switches to that camera if the current one has no torch. The user's own choice is remembered by label (`bq-camera`).
 - Test builds show the CI run number as the build; the version stays the same.

@@ -125,6 +125,24 @@ const results = (p) => p.evaluate(() => window.__barquill.results.map((r) => ({ 
   check(!problems.length, 'no page errors ' + problems.join(' | '));
   await browser.close();
 }
+{ // 4b. Everyday codes: recognised, secrets hidden, handed over only on a tap
+  const browser = await chromium.launch({ executablePath: chrome });
+  const p = await browser.newPage({ viewport: { width: 412, height: 883 }, deviceScaleFactor: 2 });
+  await p.addInitScript(() => { window.acts = []; window.BarquillAndroid = { act: (j) => window.acts.push(JSON.parse(j)), haptic() {}, setBarsDark() {}, copy(t) { window.copied = t; }, device: () => 'imitation' }; });
+  await p.goto(url); await p.waitForFunction(() => window.__barquill.engine);
+  await p.setInputFiles('#file', 'tests/fixtures/everyday-sheet.png'); await p.waitForFunction(() => window.__barquill.results.length >= 12, null, { timeout: 30000 }).catch(() => {});
+  const kinds = await p.evaluate(() => window.__barquill.results.map((r) => r.info.kind).sort().join());
+  check(kinds === 'contact,contact,email,event,event,link,otp,phone,place,sms,wifi,wifi', `everyday codes recognised: ${kinds}`);
+  check(await p.evaluate(() => window.acts.length) === 0, 'nothing opened by itself');
+  const shown = await p.textContent('#list'); check(!shown.includes('not-a-real-password') && !shown.includes('JBSWY3DPEHPK3PXP'), 'passwords and keys hidden');
+  for (const name of ['Join', 'Add contact', 'Add to calendar', 'Open', 'Call', 'Write email', 'Write message', 'Show on map']) await p.click(`#list button:text-is("${name}")`);
+  check(await p.evaluate(() => window.acts.map((a) => a.type).join()) === 'wifi,contact,event,open,phone,email,sms,place', 'each button hands over the right thing');
+  await p.click('#report'); check(!/Sample|Test Wi|example/.test(await p.evaluate(() => window.copied)), 'report holds no contents');
+  await p.evaluate(() => { document.body.style.gridTemplateRows = 'auto 0 1fr'; document.querySelector('#toast').hidden = true; });
+  await p.setViewportSize({ width: 412, height: 2900 }); await p.screenshot({ path: 'tests/ui/out/everyday.png' });
+  check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'everyday codes fit the width');
+  await browser.close();
+}
 { // 5. A carton barcode cut off at the edge must not be taken for a shorter one
   const { browser, p } = await open([], { width: 412, height: 883 });
   await p.setInputFiles('#file', 'tests/ui/out/cut.png'); await p.waitForTimeout(3000);

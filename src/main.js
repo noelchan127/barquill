@@ -1,4 +1,6 @@
 /* Barquill. Copyright (C) 2026 Noel Chan. GNU GPL v3 or later; see LICENSE. */
+import { describe } from './content.js';
+
 const $ = (id) => document.getElementById(id);
 const host = window.BarquillAndroid;
 const native = !!(host && host.cameraState); // the Android shell runs the camera and shows its picture behind the page
@@ -299,19 +301,47 @@ function add(c, source, still) {
   if (c.format === 'EAN13' && /^0\d{12}$/.test(c.text)) c = { ...c, format: 'UPCA', text: c.text.slice(1) };
   const old = state.results.find((r) => r.text === c.text && r.format === c.format);
   if (old) { if (!still) { old.times++; render(); } return; }
-  state.results.unshift({ ...c, source, times: 1, at: new Date(), after: source === 'Camera' ? (performance.now() - state.since) / 1000 : null });
+  state.results.unshift({ ...c, info: describe(c.text, c.format), source, times: 1, at: new Date(), after: source === 'Camera' ? (performance.now() - state.since) / 1000 : null });
   buzz('scan');
   render();
   if (Date.now() - lastTouch > 4000) $('results').scrollTop = 0; // show the new one, unless the list is being read
 }
 function render() {
   $('empty').hidden = state.results.length > 0;
-  $('list').replaceChildren(...state.results.map((r) => {
-    const li = document.createElement('li'), div = document.createElement('div'), p = document.createElement('p'), small = document.createElement('small'), b = document.createElement('button');
-    p.textContent = r.text; small.textContent = `${r.format} · ${r.source} · ${r.at.toLocaleTimeString()}${r.times > 1 ? ` · seen ${r.times}×` : ''}${r.unsure ? ' · may be misread, please check' : ''}`;
-    b.className = 'btn'; b.textContent = 'Copy'; b.onclick = () => copy(r.text);
-    div.append(p, small); li.append(div, b); return li;
-  }));
+  $('list').replaceChildren(...state.results.map(resultRow));
+}
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const button = (text, run, cls = 'btn') => { const b = el('button', cls, text); b.onclick = run; return b; };
+function resultRow(r) {
+  const i = r.info, li = el('li'), box = el('div'), title = el('p', 'title', i.title);
+  li.dataset.kind = i.kind;
+  if (i.kind === 'text') title.onclick = () => title.classList.toggle('whole'); // long text: tap to see all of it
+  box.append(el('small', 'kind', i.label), title);
+  for (const [name, value, secret] of i.lines) {
+    const row = el('div', 'line'), v = el('span', '', secret && !r.shown ? '••••••••' : value);
+    row.append(el('small', '', name), v);
+    if (secret) row.append(button(r.shown ? 'Hide' : 'Show', () => { r.shown = !r.shown; render(); }, 'small'));
+    box.append(row);
+  }
+  if (i.note) box.append(el('div', 'note', i.note));
+  box.append(el('small', '', `${r.format} · ${r.source} · ${r.at.toLocaleTimeString()}${r.times > 1 ? ` · seen ${r.times}×` : ''}${r.unsure ? ' · may be misread, please check' : ''}`));
+  const acts = el('div', 'acts');
+  if (i.act) acts.append(button(i.act.label, () => act(i.act), 'btn primary'));
+  const password = i.kind === 'wifi' && (i.lines.find((l) => l[0] === 'Password') || [])[1];
+  acts.append(password ? button('Copy password', () => copy(password)) : button('Copy', () => copy(i.kind === 'link' ? i.act.url : i.kind === 'phone' ? i.title : r.text)));
+  li.append(box, acts);
+  return li;
+}
+// Hands over to the phone's or computer's own app, which always shows its own screen first; nothing is sent or saved from here.
+function act(a) {
+  if (host && host.act) { host.act(JSON.stringify(a)); return; }
+  const e = encodeURIComponent, go = (url) => { const l = el('a'); l.href = url; l.target = '_blank'; l.rel = 'noopener noreferrer'; l.click(); };
+  if (a.type === 'open') go(a.url);
+  else if (a.type === 'email') go(`mailto:${e(a.to || '')}?subject=${e(a.subject || '')}&body=${e(a.body || '')}`);
+  else if (a.type === 'phone') go('tel:' + a.number.replace(/[^\d+*#,;]/g, ''));
+  else if (a.type === 'sms') go(`sms:${a.number.replace(/[^\d+]/g, '')}?body=${e(a.body || '')}`);
+  else if (a.type === 'place') go(`geo:${a.lat},${a.lon}`);
+  else toast('This works in the Android app');
 }
 $('clear').onclick = () => { state.results = []; recent.clear(); state.since = performance.now(); state.frames = 0; state.ms = []; render(); stats(); };
 function numbers() {
@@ -326,7 +356,7 @@ $('report').onclick = () => {
     `Torch: ${!!c.torch}, zoom: ${c.zoom ? `${c.zoom.min}-${c.zoom.max}` : 'no'}, focus: ${(c.focusMode || []).join('/') || 'not reported'}`]), `Picture: ${n.size}, ${n.rate} looks/s, ${n.typical} ms each`,
     `Last error: ${state.error || 'none'}`, `Codes read: ${state.results.length}`,
     // Contents are left out on purpose: a report should be safe to share.
-    ...state.results.map((r) => `- ${r.format}, ${r.text.length} characters, ${r.source}${r.after ? `, ${r.after.toFixed(1)} s after start` : ''}, seen ${r.times}×`)].join('\n').replace('__V__', __APP_VERSION__).replace('__B__', __BUILD__));
+    ...state.results.map((r) => `- ${r.format} (${r.info.label}), ${r.text.length} characters, ${r.source}${r.after ? `, ${r.after.toFixed(1)} s after start` : ''}, seen ${r.times}×`)].join('\n').replace('__V__', __APP_VERSION__).replace('__B__', __BUILD__));
 };
 
 // ---------------------------------------------------------------- photos

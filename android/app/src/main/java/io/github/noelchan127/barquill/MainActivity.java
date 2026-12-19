@@ -46,6 +46,9 @@ public class MainActivity extends ComponentActivity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START_URL = "https://" + HOST + "/assets/index.html";
 
+    /** When this screen was opened. (Android may have started the app's process long before, so that is no measure.) */
+    static long openedAt;
+
     private WebView web;
     private FrameLayout root;
     private ValueCallback<Uri[]> photoCallback;
@@ -65,6 +68,7 @@ public class MainActivity extends ComponentActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        openedAt = android.os.SystemClock.elapsedRealtime();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         root = new FrameLayout(this);
@@ -151,7 +155,10 @@ public class MainActivity extends ComponentActivity {
     /** What the page can ask the app to do (window.BarquillAndroid). */
     private class Bridge {
         @JavascriptInterface
-        public int sinceStart() { return (int) (android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()); }
+        public void act(String json) { runOnUiThread(() -> Handover.act(MainActivity.this, json)); }
+
+        @JavascriptInterface
+        public int sinceStart() { return (int) (android.os.SystemClock.elapsedRealtime() - openedAt); }
 
         @JavascriptInterface
         public String cameraState() { return camera.state(); }

@@ -1,0 +1,62 @@
+[
+ {
+  "title": "1. Wi-Fi with password",
+  "format": "QRCode",
+  "text": "WIFI:T:WPA;S:Barquill Test Wi-Fi;P:not-a-real-password;;"
+ },
+ {
+  "title": "2. Open Wi-Fi",
+  "format": "QRCode",
+  "text": "WIFI:T:nopass;S:Barquill Test Cafe;;"
+ },
+ {
+  "title": "3. Contact card",
+  "format": "QRCode",
+  "text": "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Sample;Alex;;;\r\nFN:Alex Sample\r\nORG:Example Pty Ltd\r\nTITLE:Engineer\r\nTEL;TYPE=CELL:+61 491 570 156\r\nEMAIL:alex@example.com\r\nURL:https://example.com\r\nADR;TYPE=WORK:;;1 Example St;Melbourne;VIC;3000;Australia\r\nEND:VCARD"
+ },
+ {
+  "title": "4. Contact, short form",
+  "format": "QRCode",
+  "text": "MECARD:N:Sample,Robin;TEL:+61491570157;EMAIL:robin@example.com;;"
+ },
+ {
+  "title": "5. Calendar event",
+  "format": "QRCode",
+  "text": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nSUMMARY:Barquill test meeting\r\nDTSTART;TZID=Australia/Melbourne:20270115T100000\r\nDTEND;TZID=Australia/Melbourne:20270115T113000\r\nLOCATION:Room 2\\, Level 1\r\nEND:VEVENT\r\nEND:VCALENDAR"
+ },
+ {
+  "title": "6. All-day event, 2 days",
+  "format": "QRCode",
+  "text": "BEGIN:VEVENT\r\nSUMMARY:Barquill test trip\r\nDTSTART;VALUE=DATE:20270126\r\nDTEND;VALUE=DATE:20270128\r\nEND:VEVENT"
+ },
+ {
+  "title": "7. Email",
+  "format": "QRCode",
+  "text": "mailto:hello@example.com?subject=Barquill%20test&body=This%20is%20only%20a%20test."
+ },
+ {
+  "title": "8. Phone number",
+  "format": "QRCode",
+  "text": "tel:+61491570156"
+ },
+ {
+  "title": "9. Text message",
+  "format": "QRCode",
+  "text": "SMSTO:+61491570156:This is only a test."
+ },
+ {
+  "title": "10. Location",
+  "format": "QRCode",
+  "text": "geo:-37.8183,144.9671?q=Flinders+Street+Station"
+ },
+ {
+  "title": "11. Misleading link",
+  "format": "QRCode",
+  "text": "http://www.example.com@example.org/login"
+ },
+ {
+  "title": "12. Two-step login code",
+  "format": "QRCode",
+  "text": "otpauth://totp/Example:alex@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example"
+ }
+]
