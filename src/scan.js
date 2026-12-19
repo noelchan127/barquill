@@ -26,10 +26,13 @@ async function boot() {
   const url = URL.createObjectURL(new Blob([$('w-reader').textContent], { type: 'text/javascript' })), mine = worker = state.worker = new Worker(url);
   worker.onerror = (e) => { if (mine === worker) brokeDown(e.message || 'unknown'); };
   worker.onmessage = ({ data }) => { const p = state.pending.get(data.id); state.pending.delete(data.id); if (p) data.ok ? p.resolve(data) : p.reject(new Error(data.error)); if (data.broken && mine === worker) brokeDown(data.error); };
-  const zipped = Uint8Array.from(atob($('wasm').textContent), (c) => c.charCodeAt(0));
-  const wasm = await new Response(new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-  await ask({ type: 'init', wasm }, [wasm]);
-  URL.revokeObjectURL(url); state.engine = true; if (!state.readyAfter) state.readyAfter = native && host.sinceStart ? host.sinceStart() : Math.round(performance.now());
+  try {
+    const zipped = Uint8Array.from(atob($('wasm').textContent), (c) => c.charCodeAt(0));
+    const wasm = await new Response(new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    if (mine !== worker) return started; // broke down meanwhile: the fresh engine counts
+    await ask({ type: 'init', wasm }, [wasm]);
+  } catch (e) { if (mine !== worker) return started; throw e; } finally { URL.revokeObjectURL(url); }
+  state.engine = true; if (!state.readyAfter) state.readyAfter = native && host.sinceStart ? host.sinceStart() : Math.round(performance.now());
 }
 
 // ---------------------------------------------------------------- camera on and off

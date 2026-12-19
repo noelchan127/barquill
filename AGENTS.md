@@ -50,6 +50,7 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri), Android
 - The Windows app has no test-only code: `build.yml` builds a second copy with WebView2's debugging port open (window setting `additionalBrowserArgs`) for the smoke test, and checks that the shipped one starts and has no such port.
 - `saveFile()` resolves once saving is done; on Android `window.__saved` reports it, so a cancelled save is not added to the history.
 - `refill()` in `create-view.js` reopens a saved code in its own form only if that gives the same content back; contacts and events must match exactly.
+- `NativeCamera.keep()` makes a new array per frame on purpose: the WebView reads the served one later, on its own thread, so reusing arrays could mix two frames. Don't change it without a measured problem.
 - If the engine fails with a `WebAssembly.RuntimeError`, `brokeDown()` in `scan.js` starts a fresh worker.
 - The scan verdict's limits (`TESTS` in `create-view.js`) were measured: every clean code type must be "Reliable", and codes weakened by a logo or colours must not be. Re-measure after changing them.
 - A logo over 18 % of the width leaves short links under 30 % of their error correction (unused, `extra.UEC`), which is called risky.

@@ -8,7 +8,7 @@ const stamp = (ms) => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, '');
 
 export const BUILD = {
   link(f) {
-    let u = t(f, 'url'); if (!u) return need('');
+    let u = t(f, 'url').replace(/\s/g, '%20'); if (!u) return need(''); // a space would end the link for most scanners
     // "example.com:8080" is a website with a port, not a link of the kind "example.com:".
     if (/^localhost(:\d+)?([/?#]|$)/i.test(u)) u = 'http://' + u; else if (/^[^/?#:@\s]+\.[^/?#:@\s]+:\d+([/?#]|$)/.test(u) || !/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u;
     if (/^(javascript|data|vbscript|file|blob|about):/i.test(u)) return need('That kind of link is blocked by phones and browsers, so it would not open. To store it anyway, use Text.');
@@ -20,7 +20,9 @@ export const BUILD = {
     const s = f.ssid || ''; if (!s) return need('');
     const open = f.security === 'nopass', p = f.password || '';
     if (!open && !p) return need('Enter the Wi-Fi password, or choose “None” for an open network.');
-    if (!open && f.security !== 'WEP' && (p.length < 8 || p.length > 63)) return need('Wi-Fi passwords have 8 to 63 characters.');
+    // As content.js judges them when scanned. WPA2 takes plain characters or a 64-digit key; WPA3 alone also takes others.
+    if (!open && f.security !== 'WEP' && !/^[0-9a-f]{64}$/i.test(p) && (p.length < 8 || p.length > 63)) return need('Wi-Fi passwords have 8 to 63 characters.');
+    if (!open && f.security !== 'WEP' && f.security !== 'SAE' && !/^[\x20-\x7e]*$/.test(p)) return need('Wi-Fi passwords cannot have accents, emoji or other scripts. Check it for a typing mistake.');
     return { text: `WIFI:T:${f.security || 'WPA'};S:${esc(s)};${open ? '' : `P:${esc(p)};`}${f.hidden ? 'H:true;' : ''};` };
   },
   contact(f) {

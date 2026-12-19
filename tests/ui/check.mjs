@@ -209,6 +209,15 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   await p.evaluate(async () => { const c = document.createElement('canvas'); c.width = 9000; c.height = 7000; const g = c.getContext('2d'); g.fillStyle = '#eee'; g.fillRect(0, 0, 9000, 7000); g.font = '300px sans-serif'; g.fillStyle = '#000'; g.fillText('no code here', 900, 3000); const b = await new Promise((r) => c.toBlob(r, 'image/jpeg')); const d = new DataTransfer(); d.items.add(new File([b], 'big.jpg', { type: 'image/jpeg' })); const f = document.querySelector('#file'); f.files = d.files; f.dispatchEvent(new Event('change')); });
   await p.waitForFunction(() => /No code found/.test(document.querySelector('#toast').textContent), null, { timeout: 60000 }).catch(() => {}); check(/No code found/.test(await p.textContent('#toast')), 'a 63-megapixel photo is handled'); check(!problems.length, 'no page errors ' + problems.join(' | ')); await browser.close();
 }
+{ // 6d. The engine breaks down while it is still starting, then starts cleanly: one setting-up each
+  for (const when of ['at once', 'while setting up']) {
+    const browser = await chromium.launch({ executablePath: chrome }), p = await browser.newPage({ viewport: { width: 1280, height: 900 } }), problems = []; p.on('pageerror', (e) => problems.push(e.message));
+    await p.addInitScript((w) => { const W = window.Worker; window.inits = []; let n = 0; window.Worker = function (url) { const me = new W(url), k = n++, post = me.postMessage.bind(me), fail = () => me.onerror({ message: 'test' }); window.inits[k] = 0; me.postMessage = (m, t) => { if (m.type === 'init') { window.inits[k]++; if (!k && w !== 'at once') { setTimeout(fail); return; } } post(m, t); }; if (!k && w === 'at once') setTimeout(fail); return me; }; }, when);
+    await p.goto(url); await ready(p).catch(() => {}); await p.waitForTimeout(400); const inits = await p.evaluate(() => window.inits.join());
+    await p.setInputFiles('#file', 'tests/fixtures/test-sheet.png'); await p.waitForFunction(() => window.__barquill.state.session.length >= 14, null, { timeout: 30000 }).catch(() => {});
+    check(inits === (when === 'at once' ? '0,1' : '1,1') && (await results(p)).length === 14 && !(await p.textContent('#msgText')).includes('could not start') && !problems.length, `engine breaking down on starting (${when}) recovers, ${inits} ${problems.join(' | ')}`); await browser.close();
+  }
+}
 { // 7. Create: every kind and code type, the verdict, the saved files read back, logo, colours
   const { browser, p, problems, network } = await open([], { width: 1280, height: 900 }); await p.click('#to-create');
   const verdict = async () => { await p.waitForTimeout(160); await p.waitForFunction(() => !document.querySelector('#verdict').hidden && /good|risky|bad/.test(document.querySelector('#verdict').className), null, { timeout: 20000 }).catch(() => {}); return p.evaluate(() => document.querySelector('#verdict').dataset.result); };
