@@ -6,15 +6,15 @@ const NAMES = { QRCode: 'QR code', QRCodeModel1: 'QR code (old style)', QRCodeMo
 export const formatName = (f) => NAMES[f] || f;
 export const when = (ms) => { const d = new Date(ms), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 86400000), t = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); return days === 0 ? `today at ${t}` : days === 1 ? `yesterday at ${t}` : `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })} at ${t}`; };
 
-const known = new Map();
-export function info(x) { const k = x.format + '\n' + x.text; let i = known.get(k); if (!i) { if (known.size > 3000) known.clear(); known.set(k, i = describe(x.text, x.format)); } return i; }
+const known = new WeakMap(); // an item's text never changes
+export function info(x) { let i = known.get(x); if (!i) known.set(x, i = describe(x.text, x.format)); return i; }
 export const usefulText = (x) => { const i = info(x); return i.kind === 'link' ? i.act.url : i.kind === 'phone' ? i.title : x.text; };
 
 const shown = new Set(); // secrets revealed on this screen, by code; forgotten when the app closes
 export function body(x, again) {
   const i = info(x), box = el('div', 'code-body'), k = x.format + x.text, title = el('p', 'code-title', i.title);
   box.append(el('div', 'code-kind', i.label), title);
-  if (i.title.length > 160) { title.classList.add('long'); title.append(); const more = button('Show all', () => { title.classList.remove('long'); more.remove(); }, 'link'); box.append(more); }
+  if (i.title.length > 160) { title.classList.add('long'); const more = button('Show all', () => { title.classList.remove('long'); more.remove(); }, 'link'); box.append(more); }
   for (const [name, value, secret] of i.lines) {
     const row = el('div', 'line'), open = !secret || shown.has(k);
     row.append(el('span', 'name', name), el('span', 'value', open ? value : '••••••••'));

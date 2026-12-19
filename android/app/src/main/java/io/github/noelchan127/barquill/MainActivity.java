@@ -70,8 +70,28 @@ public class MainActivity extends ComponentActivity {
     private PreviewView picture;
     private NativeCamera camera;
 
+    private boolean asking;
+    private long askedAt;
     private final ActivityResultLauncher<String> askCamera = registerForActivityResult(
-            new ActivityResultContracts.RequestPermission(), granted -> { if (granted) camera.start(); else camera.denied(); });
+            new ActivityResultContracts.RequestPermission(), granted -> {
+                boolean first = asking && openedAt > askedAt - 1500;
+                asking = false;
+                if (granted) { camera.start(); return; }
+                camera.denied();
+                // Refused for good: Android answers at once without asking, so the only way left is the app's own settings.
+                if (!first && android.os.SystemClock.elapsedRealtime() - askedAt < 400) {
+                    say("Allow the camera under Permissions");
+                    startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)));
+                }
+            });
+
+    private void startCamera() {
+        if (camera.allowed()) { camera.start(); return; }
+        if (asking) return;
+        asking = true;
+        askedAt = android.os.SystemClock.elapsedRealtime();
+        askCamera.launch(Manifest.permission.CAMERA);
+    }
 
     // Android's own photo picker: the app only ever sees the photos picked, so it needs no storage permission.
     private final ActivityResultLauncher<PickVisualMediaRequest> pickPhotos = registerForActivityResult(
@@ -163,7 +183,7 @@ public class MainActivity extends ComponentActivity {
             else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             web.evaluateJavascript("window.__cameraChanged && window.__cameraChanged()", null);
         });
-        if (camera.allowed()) camera.start(); else askCamera.launch(Manifest.permission.CAMERA);
+        startCamera();
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
@@ -191,6 +211,13 @@ public class MainActivity extends ComponentActivity {
                 if ("blob".equals(u.getScheme()) || "data".equals(u.getScheme())) return null;
                 // Anything else would be the network: refuse it.
                 return new WebResourceResponse("text/plain", "utf-8", 403, "Offline", null, new ByteArrayInputStream(new byte[0]));
+            }
+
+            /** Android may end the page when memory runs out; start again instead of closing the app. Saved codes are kept. */
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                recreate();
+                return true;
             }
 
             @Override
@@ -236,7 +263,7 @@ public class MainActivity extends ComponentActivity {
     protected void onPause() { super.onPause(); web.onPause(); }
 
     @Override
-    protected void onResume() { super.onResume(); web.onResume(); }
+    protected void onResume() { super.onResume(); web.onResume(); camera.allowedAfterAll(); }
 
     @Override
     protected void onDestroy() {
@@ -259,7 +286,7 @@ public class MainActivity extends ComponentActivity {
 
         @JavascriptInterface
         public void startCamera() {
-            runOnUiThread(() -> { if (camera.allowed()) camera.start(); else askCamera.launch(Manifest.permission.CAMERA); });
+            runOnUiThread(MainActivity.this::startCamera);
         }
 
         @JavascriptInterface

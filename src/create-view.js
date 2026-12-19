@@ -85,7 +85,7 @@ function trim(g, isLinear) {
 // Limits measured so that every clean code type passes and codes weakened by a logo, colours or size do not. "small" may
 // pass at either of two sizes: one exact size can clash with the picture's pixels, which a moving hand never does for long.
 const at = (px, blur, dim, tilt) => (m) => spoil(toCanvas(m, 6), px / 6, blur, dim, tilt);
-const TESTS = [['plain', [(m) => toCanvas(m, 6)]], ['small', [at(2.3, 0.5), at(2, 0.5)]], ['blurred', [at(4, 1.2)]], ['dim', [at(4, 0.8, true)]], ['tilted', [at(4, 0.6, false, 0.1)]]];
+const TESTS = [['plain', [(m) => toCanvas(m, 6)]], ['small', [at(2.3, 0.5), at(2, 0.5)]], ['blurred', [at(4, 1.2)]], ['dim', [at(4, 0.8, true)]], ['tilted', [(m) => at(4, 0.6, false, made.format === 'PDF417' ? 0.05 : 0.1)(m)]]] // PDF417 is read in long lines, so every scanner needs it held straight;
 function spoil(src, scale, blur, dim, tilt = 0) {
   const c = document.createElement('canvas'), pad = 20, w = src.width * scale, h = src.height * scale, over = tilt ? Math.ceil((w + h) * 0.12) : 0; c.width = Math.ceil(w + 2 * (pad + over)); c.height = Math.ceil(h + 2 * (pad + over)); const g = c.getContext('2d');
   g.fillStyle = model.bg; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; if ('filter' in g) g.filter = `blur(${blur}px)`; g.translate(c.width / 2, c.height / 2); g.rotate(tilt); g.drawImage(src, -w / 2, -h / 2, w, h);
@@ -110,7 +110,7 @@ async function check(mine) {
     if (name === 'plain' && !hit) break;
   }
   const why = [], k = contrast(fg, bg), light = brightness(fg) > brightness(bg);
-  if (failed.includes('plain')) { verdict('bad', 'Won’t scan', [k < 3 ? 'The two colours are too alike. Make the code darker or the background lighter.' : model.logo ? 'The logo covers too much. Make it smaller, or choose stronger error correction.' : 'Use darker bars on a lighter background.']); return; }
+  if (failed.includes('plain')) { verdict('bad', 'Won’t scan', [k < 3 ? 'The two colours are too alike. Make the code darker or the background lighter.' : model.logo ? 'The logo covers too much. Make it smaller, or choose stronger error correction.' : k < 4.5 || brightness(fg) > brightness(bg) ? 'Use a darker code on a lighter background.' : 'Some of the characters could not be read back. Try another code type.']); return; }
   if (light) why.push('Light on dark: many scanners cannot read this. Swap the colours.'); else if (k < 4.5) why.push('The colours are close together, so it may fail in poor light.');
   if (model.logo && unused < 0.3) why.push('The logo uses up most of the error correction, so a scratch or dirt could stop it scanning. Make it smaller.');
   const n = { small: 'when small', blurred: 'when blurred', dim: 'in poor light', tilted: 'at an angle' }, f2 = failed.map((x) => n[x]); if (f2.length) why.push(`It did not scan ${f2.length > 1 ? f2.slice(0, -1).join(', ') + ' or ' + f2.at(-1) : f2[0]}. Print it larger${model.logo ? ', or make the logo smaller' : ''}.`);
@@ -144,7 +144,7 @@ export function fill(x) {
   const line = LINEAR.find((l) => l[0] === x.format), sq = SQUARE.find((l) => l[0] === x.format); kind = line ? 'barcode' : 'text';
   // A scanned UPC-E comes as the UPC-A it stands for.
   if (line) { const long = x.format === 'UPCE' && x.text.length > 8; linear = long ? 'UPCA' : x.format; values.barcode = { value: long ? x.text.slice(-12) : x.text }; } else { square = sq ? x.format : 'QRCode'; values.text = { text: x.text }; }
-  form(); make();
+  form(); make(); if (!line && !sq) toast(`Barquill cannot make ${formatName(x.format)}, so this is a QR code with the same content`);
 }
 export function enter() { if (!$('kinds').children.length) form(); change(); }
 export function setUp(shared) {

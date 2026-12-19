@@ -97,6 +97,12 @@ final class NativeCamera {
 
     void denied() { state = "denied"; publish(); }
 
+    /** Back from the phone's settings, where the camera may have been allowed. */
+    void allowedAfterAll() {
+        if (!"denied".equals(state) || !allowed()) return;
+        if (wanted) start(); else { state = "paused"; publish(); }
+    }
+
     void start() {
         if (!allowed()) { denied(); return; }
         wanted = true;
@@ -118,7 +124,7 @@ final class NativeCamera {
         wanted = false;
         if (provider != null) provider.unbindAll();
         camera = null; currentId = null;
-        if (!"denied".equals(state)) state = "paused";
+        if (!"denied".equals(state) && !"error".equals(state)) state = "paused";
         publish();
     }
 

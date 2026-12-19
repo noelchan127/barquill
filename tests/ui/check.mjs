@@ -94,9 +94,9 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   const browser = await chromium.launch({ executablePath: chrome });
   const p = await browser.newPage({ viewport: { width: 412, height: 883 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const problems = []; p.on('pageerror', (e) => problems.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
-  const frame = fs.readFileSync('tests/ui/out/frame.gray');
+  const frame = fs.readFileSync('tests/ui/out/frame.gray'), blank = Buffer.alloc(frame.length, 180); let hold = false; // hold: nothing in view
   await p.route('**/*', (r) => (r.request().url().includes('/camera/frame')
-    ? r.fulfill({ body: frame, contentType: 'application/octet-stream', headers: { 'X-Width': '1920', 'X-Height': '1080', 'X-Rotation': '90' } })
+    ? r.fulfill({ body: hold ? blank : frame, contentType: 'application/octet-stream', headers: { 'X-Width': '1920', 'X-Height': '1080', 'X-Rotation': '90' } })
     : r.request().url().includes('/opened/') ? (r.request().url().endsWith('/0') ? r.fulfill({ path: 'tests/fixtures/everyday-sheet.png', contentType: 'image/png' }) : r.fulfill({ status: 404, body: '' }))
     : r.fulfill({ path: path.join(path.dirname(page), 'android/index.html'), contentType: 'text/html' })));
   await p.addInitScript(() => {
@@ -130,10 +130,13 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   await p.click('.item-open >> nth=0'); const back = () => p.evaluate(() => window.__back());
   check(await back() === '1' && !(await p.evaluate(() => document.querySelector('#detail').open)), 'Back closes the details'); check(await back() === '1' && await p.evaluate(() => document.body.dataset.screen) === 'scan', 'Back returns to Scan');
   await p.waitForFunction(() => window.__barquill.state.running, null, { timeout: 5000 }).catch(() => {}); check(await p.evaluate(() => window.__barquill.state.running), 'Android camera comes back');
-  await back(); check(await back() === '', 'Back leaves the app from Scan');
+  const times = () => p.evaluate(() => window.__barquill.app.history.items.reduce((n, i) => n + i.times, 0)), was = await times(); await p.click('#cardClose'); await p.waitForTimeout(2600); hold = true; await p.waitForTimeout(2200); hold = false;
+  await p.waitForFunction(() => !document.querySelector('#card').hidden, null, { timeout: 5000 }).catch(() => {}); check(await p.evaluate(() => !document.querySelector('#card').hidden) && await times() === was, 'pointing at a code again after closing the card shows it again, without counting it twice');
+  while (await p.evaluate(() => !document.querySelector('#card').hidden)) await back(); hold = true; check(await back() === '', 'Back leaves the app from Scan'); hold = false;
   await p.evaluate(() => { window.give = ['/opened/0']; }); await p.evaluate(() => window.__opened()); check((await p.evaluate(() => window.__barquill.app.history.items.filter((i) => i.source === 'Photo').length)) >= 12, 'picture shared to the app is scanned');
   await p.evaluate(() => { window.give = ['/opened/1']; }); const before = problems.length; await p.evaluate(() => window.__opened()); check((await p.textContent('#toast')).includes('could not be opened'), 'says so if a shared picture cannot be opened'); problems.length = before;
-  await p.click('#to-settings'); await p.evaluate(() => { window.calls.length = 0; }); await p.click('#backup'); check(/barquill-backup-.*json,application\/json,true/.test(await p.evaluate(() => window.calls.join())), 'backup handed to Android to save');
+  await p.click('#to-settings'); await p.click('#clearAll'); check(await back() === '1' && await p.evaluate(() => document.body.dataset.screen === 'settings' && !document.querySelector('#clearAsk').open && window.__barquill.app.history.items.length > 0), 'Back closes the "clear history" question, deleting nothing');
+  await p.evaluate(() => { window.calls.length = 0; }); await p.click('#backup'); check(/barquill-backup-.*json,application\/json,true/.test(await p.evaluate(() => window.calls.join())), 'backup handed to Android to save');
   check(!problems.length, 'no page errors ' + problems.join(' | '));
   await browser.close();
 }
@@ -180,6 +183,7 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   await p.fill('#search', 'robin'); check(await rows() >= 1 && await rows() < 4, 'history: search narrows the list'); await p.fill('#search', 'not-a-real-password'); check(await rows() === 0, 'history: search does not reveal a password'); await p.fill('#search', '');
   await p.click('#filters button:has(span:text-is("Wi-Fi"))'); check(await rows() === 2, 'history: Wi-Fi filter'); await p.click('#filters button:has(span:text-is("All"))');
   await p.click('.item-open >> nth=0'); await p.fill('#noteText', 'Front door sign'); await p.click('#detailClose'); check((await p.textContent('#historyList')).includes('Front door sign'), 'history: note kept');
+  await p.click('.item-open >> nth=0'); await p.click('#detail .acts button:has(span:text-is("Copy"))'); await p.waitForFunction(() => /cop/i.test(document.querySelector('#toast').textContent)); check(await p.evaluate(() => { const r = document.querySelector('#toast').getBoundingClientRect(), e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!e.closest('#toast'); }), 'messages show above an open code'); await p.click('#detailClose');
   await p.click('.star >> nth=0'); check(await p.evaluate(() => window.__barquill.app.history.items[0].fav), 'history: starred');
   await p.click('.item-open >> nth=1'); await p.screenshot({ path: 'tests/ui/out/detail.png' }); await p.click('#detail button:has(span:text-is("Delete"))'); check(await count() === 11, 'history: deleted'); await p.click('#toast button'); check(await count() === 12, 'history: undo brings it back');
   await p.click('#chooseStart'); await p.click('.item-open >> nth=1'); await p.click('.item-open >> nth=2'); await p.screenshot({ path: 'tests/ui/out/choose.png' }); await p.click('#chooseDelete'); check(await count() === 10, 'history: two deleted together');
@@ -197,6 +201,11 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
     const r = await p.evaluate(() => { const e = document.querySelector('#create').getBoundingClientRect(), b = (q) => document.querySelector(q).getBoundingClientRect(); return { code: b('#preview canvas').top >= e.top - 1, size: b('#logoSize').bottom <= e.bottom, verdict: b('#verdict strong').bottom <= e.bottom }; });
     check(r.code && r.size && (h < 700 || r.verdict), `${w}x${h}: code and logo size in one view ${JSON.stringify(r)}`); await p.screenshot({ path: `tests/ui/out/logo-${w}.png` }); await browser.close();
   }
+}
+{ // 6c. A very large photo is opened at a reduced size
+  const { browser, p, problems } = await open([], { width: 412, height: 883 });
+  await p.evaluate(async () => { const c = document.createElement('canvas'); c.width = 9000; c.height = 7000; const g = c.getContext('2d'); g.fillStyle = '#eee'; g.fillRect(0, 0, 9000, 7000); g.font = '300px sans-serif'; g.fillStyle = '#000'; g.fillText('no code here', 900, 3000); const b = await new Promise((r) => c.toBlob(r, 'image/jpeg')); const d = new DataTransfer(); d.items.add(new File([b], 'big.jpg', { type: 'image/jpeg' })); const f = document.querySelector('#file'); f.files = d.files; f.dispatchEvent(new Event('change')); });
+  await p.waitForFunction(() => /No code found/.test(document.querySelector('#toast').textContent), null, { timeout: 60000 }).catch(() => {}); check(/No code found/.test(await p.textContent('#toast')), 'a 63-megapixel photo is handled'); check(!problems.length, 'no page errors ' + problems.join(' | ')); await browser.close();
 }
 { // 7. Create: every kind and code type, the verdict, the saved files read back, logo, colours
   const { browser, p, problems, network } = await open([], { width: 1280, height: 900 }); await p.click('#to-create');

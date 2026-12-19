@@ -32,6 +32,8 @@ adb shell input swipe $((W / 2)) $((H * 7 / 10)) $((W / 2)) $((H * 3 / 10)) 400 
 seen 'Reliable' 4 || adb shell input swipe $((W / 2)) $((H * 7 / 10)) $((W / 2)) $((H * 4 / 10)) 600
 seen 'Reliable' || { log; fail "The code was not made"; }
 shot create; echo "::notice::ok Android: code made and checked"
+tap '#0*' && sleep 2 && dump
+grep -q -i 'package="[^"]*barquill[^"]*"[^>]*' results/ui.xml && grep -q -i -E 'text="(Set|Select colou?r|More|Cancel)"' results/ui.xml && { echo "::notice::ok Android: colour picker opens"; adb shell input keyevent 4; sleep 1; } || echo "::warning::Android: the colour picker did not open: $(grep -o 'text="[^"]*"' results/ui.xml | head -8 | tr '\n' ' ')"
 
 adb shell input keyevent 4; seen 'Camera on, looking for codes' || { log; fail "Back did not return to the camera"; }
 echo "::notice::ok Android: Back returns to the camera"

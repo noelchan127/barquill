@@ -23,7 +23,11 @@ export async function startEngine() {
 // ---------------------------------------------------------------- camera on and off
 // A phone goes straight to the camera. A computer starts with pictures and the screen, and uses a webcam only when asked.
 const computer = !native && matchMedia('(pointer: fine)').matches;
-export function enter() { state.wanted = native || !computer || state.webcam; if (state.wanted && state.engine) startCamera(); else idle(); }
+export function enter() {
+  state.wanted = native || !computer || state.webcam;
+  if (native && state.native && state.native.state === 'denied') { cameraChanged(); return; } // ask again only when asked to
+  if (state.wanted && state.engine) startCamera(); else idle();
+}
 export function leave() { state.wanted = false; starting++; stopCamera(); }
 function idle() { $('desk').hidden = !computer || state.webcam; if (computer && !state.webcam) message(''); }
 function message(text, canStart) { $('msgText').textContent = text; $('start').hidden = !canStart; $('msg').hidden = !text; }
@@ -161,6 +165,7 @@ async function listCameras() {
 }
 
 // ---------------------------------------------------------------- live scanning
+let drawn = 0;
 // The part of the camera picture that is on screen (the video fills the area, so its edges are cut off).
 function visiblePart() {
   const [vw, vh] = state.size, k = Math.max(video.clientWidth / vw, video.clientHeight / vh), w = Math.min(vw, video.clientWidth / k), h = Math.min(vh, video.clientHeight / k);
@@ -178,23 +183,28 @@ async function grab() {
   return { bitmap: { data: new Uint8Array(buffer), w, h, rotation }, transfer: [buffer] };
 }
 const nextFrame = () => new Promise((r) => (video.requestVideoFrameCallback ? video.requestVideoFrameCallback(r) : requestAnimationFrame(r)));
+// Looks take turns: the whole view or its middle (small or distant codes), upright, sideways, or turned to suit the bars.
+const LOOKS = [['flat'], ['straight', true], ['straight'], ['all', true], ['all'], ['straight', true]];
+const PACE = 50; // ms: no more than 20 looks a second, which spares the battery
+const seenAgain = () => new Promise((r) => document.addEventListener('visibilitychange', r, { once: true }));
 async function loop(turn) {
   let n = 0;
   while (state.running && turn === starting) {
-    let picture = null;
+    if (document.hidden) { await seenAgain(); continue; }
+    const began = performance.now(); let picture = null;
     try { picture = await grab(); } catch (e) { state.error = String(e.message || e); }
     if (!picture) { await new Promise((r) => setTimeout(r, 60)); continue; }
     if (!state.running || turn !== starting) { if (picture.bitmap.close) picture.bitmap.close(); break; }
     const part = visiblePart();
-    // Every second frame looks only at the middle at full detail, which helps with small or distant codes.
-    const zoomIn = n++ % 2 === 1, crop = zoomIn ? { x: part.x + part.w / 4, y: part.y + part.h / 4, w: part.w / 2, h: part.h / 2 } : part;
+    const [way, zoomIn] = LOOKS[n++ % LOOKS.length], crop = zoomIn ? { x: part.x + part.w / 4, y: part.y + part.h / 4, w: part.w / 2, h: part.h / 2 } : part;
     try {
-      const r = await ask({ type: 'live', bitmap: picture.bitmap, crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h } }, picture.transfer);
+      const r = await ask({ type: 'live', way, bitmap: picture.bitmap, crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h } }, picture.transfer);
       if (turn !== starting || !state.running) break;
       state.frames++; state.ms.push(r.ms); if (state.ms.length > 60) state.ms.shift();
-      if (r.codes.length || !zoomIn) draw(r.codes, part);
+      if (r.codes.length) { draw(r.codes, part); drawn = performance.now(); } else if (performance.now() - drawn > 250) draw([], part); // no flicker between looks
       r.codes.forEach(confirmLive);
     } catch (e) { state.error = String(e.message || e); await new Promise((r) => setTimeout(r, 200)); }
+    const rest = PACE - (performance.now() - began); if (rest > 4) await new Promise((r) => setTimeout(r, rest));
     if (!native) await Promise.race([nextFrame(), new Promise((r) => setTimeout(r, 500))]);
   }
   if (native) { nativeLoop = false; overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height); if (state.running && state.wanted) cameraChanged(); }
@@ -213,6 +223,7 @@ function confirmLive(c) {
   if (next.count < (itfUnsure(c) ? 4 : c.checked === 'yes' ? 2 : /^(Code|Codabar|ITF|PZN|DataBar|Telepen|PDF417)/.test(c.format) ? 4 : 2)) return;
   next.added = true;
   if (!(seen && seen.added && now - seen.at < 10000)) found(c, 'Camera'); // still in view: already counted
+  else if (now - seen.at > 1500 && !state.session.some((s) => s.key === key)) found(c, 'Camera', true); // pointed at again after closing the card
 }
 function draw(codes, part) {
   const dpr = devicePixelRatio || 1, w = video.clientWidth, h = video.clientHeight;
@@ -222,11 +233,11 @@ function draw(codes, part) {
 }
 
 // ---------------------------------------------------------------- what was found
-function found(c, source) {
+function found(c, source, again) {
   // A UPC-A code is read as an EAN-13 with a leading zero; show it the way it is printed.
-  let x = { text: c.text, format: c.format, source, unsure: itfUnsure(c) || !!c.unsure };
+  let x = { key: c.format + '\n' + c.text, text: c.text, format: c.format, source, unsure: itfUnsure(c) || !!c.unsure };
   if (x.format === 'EAN13' && /^0\d{12}$/.test(x.text)) x = { ...x, format: 'UPCA', text: x.text.slice(1) };
-  if (app.saving()) app.history.add(x);
+  if (app.saving() && !again) app.history.add(x);
   state.session = [x, ...state.session.filter((s) => s.text !== x.text || s.format !== x.format)].slice(0, 100);
   if (source === 'Camera') buzz('scan'); // pictures buzz once, when done
   showCard();
@@ -242,13 +253,19 @@ export function showCard() {
 export function closeCard() { if (!state.session.length) return false; state.session = []; showCard(); return true; }
 
 // ---------------------------------------------------------------- pictures and the screen
-// Drawings (SVG) cannot be opened directly, only by drawing them first. An <img> runs no scripts and loads nothing else.
+// Very large photos are opened at a reduced size (a 200-megapixel one would need over a gigabyte of memory), and drawings
+// (SVG) by drawing them. An <img> runs no scripts and loads nothing else.
+const MOST = 24e6;
 async function openPicture(f) {
-  try { return await createImageBitmap(f); } catch (e) {
-    const image = new Image(), url = URL.createObjectURL(f); try { image.src = url; await image.decode(); } catch { throw e; } finally { URL.revokeObjectURL(url); }
-    const k = 1600 / Math.max(image.naturalWidth || 1, image.naturalHeight || 1), c = el('canvas'); c.width = Math.round((image.naturalWidth || 1) * k); c.height = Math.round((image.naturalHeight || 1) * k);
-    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(image, 0, 0, c.width, c.height); return createImageBitmap(c);
-  }
+  const image = new Image(), url = URL.createObjectURL(f);
+  try {
+    const opened = await new Promise((r) => { image.onload = () => r(true); image.onerror = () => r(false); image.src = url; });
+    const w = image.naturalWidth || 1, h = image.naturalHeight || 1, drawing = /svg/.test(f.type);
+    if (!opened || (!drawing && w * h <= MOST)) return await createImageBitmap(f);
+    const k = drawing ? 1600 / Math.max(w, h) : Math.sqrt(MOST / (w * h)), c = el('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'medium'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(image, 0, 0, c.width, c.height);
+    const b = await createImageBitmap(c); c.width = c.height = 0; return b;
+  } finally { URL.revokeObjectURL(url); image.src = ''; }
 }
 export async function scanPictures(files) {
   let count = 0; toast('Reading the picture…');

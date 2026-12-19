@@ -1,9 +1,7 @@
 // Reads and makes codes off the main thread. The engine (zxing-cpp, WebAssembly) is passed in, so nothing is ever downloaded.
 import { prepareZXingModule, readBarcodes, writeBarcode } from 'zxing-wasm/full';
-import { barsAgree, pdfAgrees } from './verify.js';
-
-const LIVE = { tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, minLineCount: 4, maxNumberOfSymbols: 12 };
-const PHOTO = { ...LIVE, maxNumberOfSymbols: 60 };
+import { FLAT, LIVE, PHOTO, codesIn } from './looks.js';
+import { barAngles, turned } from './straighten.js';
 
 let canvas, ctx;
 function pixels(bitmap, crop, maxSide) {
@@ -28,31 +26,17 @@ function upright({ data, w, h, rotation }, c) {
   return { image: new ImageData(new Uint8ClampedArray(out.buffer), W, H), toSource: (p) => ({ x: p.x + X, y: p.y + Y }) };
 }
 
-// A code that has passed twice is already in the list, so while it stays in view it need not be compared again.
-const passed = new Map();
-function checkOnce(image, corners, r, live) {
-  const key = r.format + '\n' + r.text, now = performance.now(), seen = passed.get(key);
-  if (live && seen && seen.times >= 2 && now - seen.at < 30000) return 'yes';
-  const result = /PDF417/.test(r.format) ? pdfAgrees(r.extra) : barsAgree(image, corners, r.format, r.text, r.isInverted);
-  if (live && result === 'yes') { if (passed.size > 200) passed.clear(); passed.set(key, { times: seen && now - seen.at < 30000 ? seen.times + 1 : 1, at: now }); }
-  return result;
+// way: 'all' looks upright and sideways, 'flat' upright only, 'straight' first turns the picture so that its bars are upright.
+async function read(bitmap, crop, maxSide, way, live) {
+  const t = performance.now(), got = bitmap.data ? upright(bitmap, crop) : pixels(bitmap, crop, maxSide);
+  if (way !== 'straight') { const codes = await codesIn(got.image, got.toSource, live ? (way === 'flat' ? FLAT : LIVE) : PHOTO, live); return { ms: performance.now() - t, codes }; }
+  const codes = [];
+  for (const a of barAngles(got.image, live ? 1 : 3)) {
+    if (!live && Math.min(Math.abs(a), 90 - Math.abs(a)) < 3) continue; // already read that way
+    const turn = turned(got.image, a); codes.push(...await codesIn(turn.image, (p) => got.toSource(turn.toSource(p)), live ? FLAT : { ...PHOTO, tryRotate: false }, live));
+  }
+  return { ms: performance.now() - t, codes };
 }
-
-async function read(bitmap, crop, maxSide, options) {
-  const live = options === LIVE;
-  const t = performance.now();
-  const { image, toSource } = bitmap.data ? upright(bitmap, crop) : pixels(bitmap, crop, maxSide);
-  const found = await readBarcodes(image, options);
-  return {
-    ms: performance.now() - t,
-    codes: found.filter((r) => r.isValid).map((r) => { const corners = [r.position.topLeft, r.position.topRight, r.position.bottomRight, r.position.bottomLeft]; return { r, corners, checked: checkOnce(image, corners, r, live) }; })
-      .filter((c) => c.checked !== 'no').map(({ r, corners, checked }) => ({
-      checked, text: r.text, format: r.format, symbology: r.symbology, contentType: r.contentType, ecLevel: r.ecLevel,
-      corners: corners.map(toSource),
-    })),
-  };
-}
-
 self.onmessage = async ({ data }) => {
   const { id, type } = data;
   try {
@@ -60,21 +44,21 @@ self.onmessage = async ({ data }) => {
       await prepareZXingModule({ overrides: { wasmBinary: data.wasm }, fireImmediately: true });
       self.postMessage({ id, ok: true });
     } else if (type === 'live') {
-      const r = await read(data.bitmap, data.crop, 1600, LIVE);
+      const r = await read(data.bitmap, data.crop, 1600, data.way || 'all', true);
       self.postMessage({ id, ok: true, ...r });
     } else if (type === 'photo') {
       // Whole photo first; big photos are tried at full size too, because small codes vanish when shrunk.
-      let r = await read(data.bitmap, null, 2000, PHOTO);
+      let r = await read(data.bitmap, null, 2000);
+      const add = (more) => { const seen = new Set(r.codes.map((c) => c.format + '\n' + c.text)); r = { ms: r.ms + more.ms, codes: r.codes.concat(more.codes.filter((c) => !seen.has(c.format + '\n' + c.text) && seen.add(c.format + '\n' + c.text))) }; };
       const big = Math.max(data.bitmap.width, data.bitmap.height);
       if (big > 2000) {
-        const full = await read(data.bitmap, null, 8000, PHOTO);
-        const seen = new Set(r.codes.map((c) => c.format + '\n' + c.text));
-        r = { ms: r.ms + full.ms, codes: r.codes.concat(full.codes.filter((c) => !seen.has(c.format + '\n' + c.text))) };
+        add(await read(data.bitmap, null, 6000));
       }
+      add(await read(data.bitmap, null, 2600, 'straight'));
       // A photo gives no second look, so a damaged PDF417 is read again at other sizes; without a match it is marked as unsure.
       if (r.codes.some((c) => c.format.includes('PDF417') && c.checked !== 'yes')) {
         const again = new Set();
-        for (const side of [1500, 2600]) (await read(data.bitmap, null, Math.min(side, big * 0.85), PHOTO)).codes.forEach((c) => again.add(c.text));
+        for (const side of [1500, 2600]) (await read(data.bitmap, null, Math.min(side, big * 0.85))).codes.forEach((c) => again.add(c.text));
         r.codes.forEach((c) => { if (c.format.includes('PDF417') && c.checked !== 'yes' && !again.has(c.text)) c.unsure = true; });
       }
       self.postMessage({ id, ok: true, ...r });
@@ -87,7 +71,7 @@ self.onmessage = async ({ data }) => {
       }
       self.postMessage({ id, ok: true, made });
     } else if (type === 'check') {
-      const { image } = pixels(data.bitmap, null, 4000), found = await readBarcodes(image, PHOTO);
+      const { image } = pixels(data.bitmap, null, 4000), found = await readBarcodes(image, { ...PHOTO, textMode: 'Plain' });
       self.postMessage({ id, ok: true, codes: found.filter((r) => r.isValid).map((r) => ({ text: r.text, format: r.format, unused: (() => { try { return JSON.parse(r.extra || '{}').UEC; } catch { return undefined; } })() })) });
     }
   } catch (e) {

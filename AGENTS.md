@@ -23,7 +23,7 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri), Android
 |---|---|
 | `src/index.html`, `main.js` | The page and its four screens: Scan, Create, History, Settings; theme, settings, pictures pasted, dropped or shared |
 | `src/scan.js`, `result.js` | Live camera (browser or Android shell), pictures, result card; one code shown in full |
-| `src/reader-worker.js`, `verify.js`, `bars.js` | zxing-cpp in a worker: reading, checking barcodes against the picture, making codes |
+| `src/reader-worker.js`, `looks.js`, `straighten.js`, `verify.js`, `bars.js` | zxing-cpp in a worker: reading options, turning the picture so that tilted bars are upright, checking barcodes against the picture, making codes |
 | `src/content.js`, `payload.js` | What a scanned text is; the opposite: form fields to text, check digits |
 | `src/create-view.js`, `draw.js` | Create screen, scan verdict; drawing as PNG and SVG |
 | `src/store.js`, `history-view.js`, `xlsx.js` | Saved codes (IndexedDB), backup; History screen; spreadsheet export |
@@ -42,6 +42,11 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri), Android
 - IndexedDB writes call `commit()`; without it the last change was lost when the app closed straight away.
 - The portable and the installed Windows app share one history (`%LOCALAPPDATA%\io.github.noelchan127.barquill`).
 - Theme "Same as this device" must pass `null` to `set_theme`: a forced window theme also changes what the page sees as the system theme.
+- The engine reads 1D codes and PDF417 along rows only, and `tryRotate` (90° turns) doubles or triples the time. `LOOKS` in `scan.js` therefore alternates upright, sideways and straightened looks (`barAngles` finds the bars' direction). Without it PDF417 is missed from about 8° of tilt.
+- A slanted row can leave a barcode through its side, so half an EAN-13 passes as a UPC-E, bars and all. `slanted()` rejects such reads; the straightened look then reads the code properly. `tests/looks.test.mjs` guards this.
+- Code 39 is read as `Code39Std` only: the Code 32 and extended readings change ordinary labels.
+- Photos over 24 megapixels are opened at a reduced size through an `<img>`; `createImageBitmap` on a 200-megapixel one takes over 700 MB.
+- `#toast` moves into the open `<dialog>`, which otherwise covers it.
 - `zxing-wasm` downloads its engine from a CDN unless `wasmBinary` is given. Always pass it; the page's CSP blocks all network access anyway.
 - `applicationId` `io.github.noelchan127.barquill.cameratest` is temporary. The final ID and signing key can never change once real builds exist.
 - Every live code needs two matching reads. Damaged PDF417 can be "corrected" into garbage (seen on a real phone); `pdfAgrees()` in `verify.js` uses the engine's unused error correction (`extra.UEC`): under 0.1 is dropped, under 0.3 needs 4 matching reads (in photos: a match at another size, or it is marked unsure). QR, Data Matrix, Aztec and Micro QR gave no wrong reads in the same test, so they are not checked.

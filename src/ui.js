@@ -11,7 +11,8 @@ export const save = (k, v) => { try { localStorage.setItem(k, v); } catch { /* p
 
 let toastTimer;
 export function toast(text, action, run) {
-  const t = $('toast'); t.replaceChildren(el('span', '', text)); if (action) t.append(button(action, () => { t.hidden = true; run(); }, 'link'));
+  // An open dialog covers the rest of the page, so the message goes inside it.
+  const t = $('toast'); (document.querySelector('dialog[open]') || document.body).append(t); t.replaceChildren(el('span', '', text)); if (action) t.append(button(action, () => { t.hidden = true; run(); }, 'link'));
   t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, action ? 7000 : 2400);
 }
 // Short tick for buttons, a stronger one for a scanned code. The phone's own touch-feedback setting still applies.

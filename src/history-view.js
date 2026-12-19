@@ -1,16 +1,21 @@
 // The History screen: search, filters, choosing several, and one code's details.
-import { $, el, icon, button, toast, copy, saveFile } from './ui.js';
+import { $, el, icon, button, toast, buzz, copy, saveFile } from './ui.js';
 import { info, body, actions, formatName, when, usefulText } from './result.js';
 import { spreadsheet } from './xlsx.js';
 
 let app, filter = 'all', words = '', limit = 80, choosing = null, open = null;
 const FILTERS = [['all', 'All'], ['fav', 'Starred'], ['link', 'Links'], ['product', 'Products'], ['wifi', 'Wi-Fi'], ['contact', 'Contacts'], ['text', 'Text'], ['other', 'Other'], ['Created', 'Created']];
 const ICONS = { link: 'link', wifi: 'wifi', contact: 'person', product: 'bars', event: 'calendar', email: 'mail', phone: 'phone', sms: 'message', place: 'pin', otp: 'key', text: 'text' };
+const lower = new WeakMap(); // what a search looks through, worked out once per item
 const matches = (x, f) => f === 'all' || (f === 'fav' ? x.fav : f === 'Created' ? x.source === 'Created' : f === 'other' ? /event|email|phone|sms|place|otp/.test(info(x).kind) : info(x).kind === f);
 
+function searchText(x) {
+  const old = lower.get(x); if (old && old.note === x.note) return old.all;
+  const i = info(x), all = [i.label, i.title, x.note, formatName(x.format), x.format, i.kind === 'wifi' || i.kind === 'otp' ? '' : x.text].join('\n').toLowerCase(); lower.set(x, { note: x.note, all }); return all;
+}
 function selected() {
   const w = words.toLowerCase().split(/\s+/).filter(Boolean);
-  return app.history.items.filter((x) => { if (!matches(x, filter)) return false; if (!w.length) return true; const i = info(x), all = [x.kind, i.label, i.title, x.note, formatName(x.format), x.format, i.kind === 'wifi' || i.kind === 'otp' ? '' : x.text].join('\n').toLowerCase(); return w.every((k) => all.includes(k)); });
+  return app.history.items.filter((x) => matches(x, filter) && w.every((k) => searchText(x).includes(k)));
 }
 const dayName = (ms) => { const d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 86400000); return d <= 0 ? 'Today' : d === 1 ? 'Yesterday' : new Date(ms).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'long', year: d > 300 ? 'numeric' : undefined }); };
 
@@ -34,7 +39,7 @@ function row(x) {
   b.append(icon(choosing ? (on ? 'checked' : 'circle') : ICONS[i.kind] || 'text'), words2); b.type = 'button';
   if (choosing) b.setAttribute('aria-pressed', String(!!on));
   b.onclick = () => { if (choosing) { if (on) choosing.delete(x.id); else choosing.add(x.id); render(); } else show(x); };
-  let hold; b.onpointerdown = () => { if (!choosing) hold = setTimeout(() => { choosing = new Set(); hold = 0; render(); }, 550); }; b.onpointerup = b.onpointerleave = b.onpointercancel = () => clearTimeout(hold); b.oncontextmenu = (e) => e.preventDefault();
+  let hold; b.onpointerdown = () => { if (!choosing) hold = setTimeout(() => { choosing = new Set([x.id]); hold = 0; buzz('tap'); render(); }, 550); }; b.onpointerup = b.onpointerleave = b.onpointercancel = () => clearTimeout(hold); b.oncontextmenu = (e) => e.preventDefault();
   li.append(b);
   if (!choosing) { const s = button('', () => app.history.update(x.id, { fav: !x.fav }), 'star', x.fav ? 'starred' : 'star'); s.setAttribute('aria-label', x.fav ? 'Remove star' : 'Star'); s.setAttribute('aria-pressed', String(x.fav)); li.append(s); }
   return li;

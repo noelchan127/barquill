@@ -21,7 +21,7 @@ function go(name) {
 }
 for (const s of ['scan', 'create', 'history', 'settings']) $('to-' + s).onclick = () => go(s);
 // The phone's Back button: close what is open, then return to Scan, then leave the app.
-window.__back = () => { if (historyView.back()) return '1'; if (screen !== 'scan') { go('scan'); return '1'; } return scan.closeCard() ? '1' : ''; };
+window.__back = () => { if ($('clearAsk').open) { $('clearAsk').close(); return '1'; } if (historyView.back()) return '1'; if (screen !== 'scan') { go('scan'); return '1'; } return scan.closeCard() ? '1' : ''; };
 document.addEventListener('click', (e) => { if (e.isTrusted && e.target.closest('button,select,input[type=checkbox]')) buzz('tap'); }, true);
 
 // ---------------------------------------------------------------- theme

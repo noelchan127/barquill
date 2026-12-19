@@ -52,12 +52,12 @@ export class History {
     return out; // for undo
   }
   merge(list) {
-    let added = 0; const touched = [];
+    let added = 0; const touched = [], ids = new Set(this.items.map((i) => i.id));
     for (const raw of list) {
       const x = clean(raw); if (!x) continue;
       const old = this.find(x);
       if (old) { Object.assign(old, { first: Math.min(old.first, x.first), at: Math.max(old.at, x.at), times: Math.max(old.times, x.times), note: old.note || x.note, fav: old.fav || x.fav }); touched.push(old); continue; }
-      if (this.items.some((i) => i.id === x.id)) x.id = newId();
+      if (ids.has(x.id)) x.id = newId(); ids.add(x.id);
       this.items.push(x); this.byKey.set(key(x), x); touched.push(x); added++;
     }
     this.index(); this.write((d) => d.put(touched)); this.changed();
