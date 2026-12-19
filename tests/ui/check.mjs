@@ -106,13 +106,20 @@ const results = (p) => p.evaluate(() => window.__barquill.results.map((r) => ({ 
   check(got.length >= 12 && got.every((g) => want.some((w) => w.text === g.text)), `Android camera: ${got.length} of ${want.length} read, nothing misread`);
   check(got.some((g) => g.format === 'PDF417'), 'Android camera: PDF417 read');
   await p.evaluate(() => { document.querySelector('#stage').style.background = `#ccc`; }); await p.screenshot({ path: 'tests/ui/out/native.png' });
-  await p.click('#lenses button:nth-child(3)'); check(await p.evaluate(() => document.querySelector('#lenses [aria-pressed=true]').textContent) === '3×', 'lens: 3× chosen and lit');
+  await p.click('#lenses button:nth-child(3)'); check(await p.evaluate(() => document.querySelector('#lenses [aria-pressed=true]').dataset.lens) === '3×', 'lens: 3× chosen and lit');
   await p.evaluate(() => { const z = document.querySelector('#zoom'); z.value = 1; z.dispatchEvent(new Event('input')); z.dispatchEvent(new Event('change')); });
-  check(await p.evaluate(() => document.querySelector('#lenses [aria-pressed=true]').textContent) === '5×', 'zoom slider moves the lit lens');
+  check(await p.evaluate(() => document.querySelector('#lenses [aria-pressed=true]').dataset.lens) === '5×', 'zoom slider moves the lit lens');
   await p.click('#torch'); check(await p.getAttribute('#torch', 'aria-pressed') === 'true', 'Android torch icon lights up');
   await p.click('#stage', { position: { x: 200, y: 100 } }); check(await p.evaluate(() => window.calls.join()) === '400,200', 'tap to focus');
   check((await p.evaluate(() => window.rect)).every((x) => Number.isInteger(x)), 'picture placed behind the page');
   check(!problems.length, 'no page errors ' + problems.join(' | '));
+  await browser.close();
+}
+{ // 5. A carton barcode cut off at the edge must not be taken for a shorter one
+  const { browser, p } = await open([], { width: 412, height: 883 });
+  await p.setInputFiles('#file', 'tests/ui/out/cut.png'); await p.waitForTimeout(3000);
+  const got = await p.evaluate(() => window.__barquill.results.map((r) => ({ text: r.text, unsure: r.unsure })));
+  check(got.every((g) => g.unsure), `cut-off ITF: not passed off as a sound code ${JSON.stringify(got)}`);
   await browser.close();
 }
 process.exit(failed ? 1 : 0);

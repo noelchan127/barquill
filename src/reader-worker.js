@@ -1,7 +1,7 @@
 // Reads codes off the main thread. The engine (zxing-cpp, WebAssembly) is passed in, so nothing is ever downloaded.
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
 
-const LIVE = { tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, maxNumberOfSymbols: 12 };
+const LIVE = { tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, minLineCount: 4, maxNumberOfSymbols: 12 };
 const PHOTO = { ...LIVE, maxNumberOfSymbols: 60 };
 
 let canvas, ctx;

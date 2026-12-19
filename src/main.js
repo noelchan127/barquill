@@ -124,6 +124,12 @@ async function startCamera(deviceId) {
 }
 // Native camera: the shell holds the truth; this shows it.
 let nativeLoop = false;
+const lensName = (n) => (parseFloat(n) < 0.95 ? 'Wide' : parseFloat(n) < 1.5 ? 'Main' : 'Telephoto');
+// The icon shows how wide the lens sees: a broad fan for wide, a narrow one for telephoto.
+function lensIcon(factor) {
+  const a = Math.atan(0.95 / Math.sqrt(factor)), x = 17 * Math.sin(a), y = 19 - 17 * Math.cos(a), f = (n) => n.toFixed(1);
+  return `<svg viewBox="0 0 34 22" aria-hidden="true"><path d="M17 19 ${f(17 - x)} ${f(y)}A17 17 0 0 1 ${f(17 + x)} ${f(y)}Z"/><circle cx="17" cy="19" r="1.6"/></svg>`;
+}
 function cameraChanged() {
   const c = state.native = JSON.parse(host.cameraState());
   state.error = c.error || state.error;
@@ -132,12 +138,12 @@ function cameraChanged() {
   $('torch').hidden = !c.torch; $('torch').setAttribute('aria-pressed', String(!!c.torchOn));
   if ((c.lenses || []).join() !== state.lensList) {
     state.lensList = (c.lenses || []).join();
-    $('lenses').replaceChildren(...(c.lenses || []).map((name) => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = name; b.onclick = () => host.lens(name); return b; }));
+    $('lenses').replaceChildren(...(c.lenses || []).map((name) => { const b = document.createElement('button'); b.className = 'btn lens'; b.dataset.lens = name; b.setAttribute('aria-label', `${lensName(name)} lens, ${name}`); b.innerHTML = lensIcon(parseFloat(name)); b.append(name); b.onclick = () => host.lens(name); return b; }));
   }
   // Light up the lens the zoom has reached, so it stays right while the slider moves.
-  const value = (b) => parseFloat(b.textContent), separate = c.lens && parseFloat(c.lens) < 1 && c.minZoom >= 0.95;
-  const buttons = [...$('lenses').children], reached = separate ? c.lens : (buttons.filter((b) => value(b) <= c.zoom + 0.05).pop() || {}).textContent;
-  buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.textContent === reached)));
+  const value = (b) => parseFloat(b.dataset.lens), separate = c.lens && parseFloat(c.lens) < 1 && c.minZoom >= 0.95;
+  const buttons = [...$('lenses').children], reached = separate ? c.lens : (buttons.filter((b) => value(b) <= c.zoom + 0.05).pop() || { dataset: {} }).dataset.lens;
+  buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lens === reached)));
   $('lenses').hidden = buttons.length < 2;
   const zoomable = c.maxZoom > c.minZoom;
   $('zoomWrap').hidden = !zoomable;
@@ -268,10 +274,16 @@ async function loop(turn) {
   }
   if (native) { nativeLoop = false; overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height); }
 }
+// An ITF barcode that is partly out of view reads as a shorter one. Cartons use 14 digits with a check digit; any
+// other ITF number cannot be verified, so it needs more matching reads and is marked.
+function itfUnsure(c) {
+  if (c.format !== 'ITF' && c.format !== 'ITF14') return false;
+  return c.text.length !== 14 || [...c.text].reduce((sum, d, i) => sum + Number(d) * (i % 2 ? 1 : 3), 0) % 10 !== 0;
+}
 function confirmLive(c) {
   const key = c.format + '\n' + c.text, now = performance.now(), seen = recent.get(key);
   recent.set(key, { at: now, count: seen && now - seen.at < 10000 ? seen.count + 1 : 1 });
-  if (recent.get(key).count >= 2) add(c, 'Camera', seen && now - seen.at < 3000);
+  if (recent.get(key).count >= (itfUnsure(c) ? 6 : 2)) add(c, 'Camera', seen && now - seen.at < 3000);
 }
 function draw(codes, part) {
   const dpr = devicePixelRatio || 1, w = video.clientWidth, h = video.clientHeight;
@@ -283,6 +295,7 @@ function draw(codes, part) {
 
 // ---------------------------------------------------------------- results
 function add(c, source, still) {
+  if (itfUnsure(c)) c = { ...c, unsure: true };
   // A UPC-A code is read as an EAN-13 with a leading zero; show it the way it is printed.
   if (c.format === 'EAN13' && /^0\d{12}$/.test(c.text)) c = { ...c, format: 'UPCA', text: c.text.slice(1) };
   const old = state.results.find((r) => r.text === c.text && r.format === c.format);

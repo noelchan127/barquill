@@ -41,12 +41,14 @@ header small{color:var(--muted)}
 .icon .rays{display:none}
 .icon[aria-pressed=true] .rays{display:inline}
 #lenses{flex-basis:100%;display:flex;justify-content:center;gap:8px}
-#lenses .btn{min-width:52px;border-radius:24px;padding:0 10px}
+.lens{display:grid;justify-items:center;align-content:center;gap:1px;min-width:62px;height:56px;border-radius:14px!important;padding:0 8px!important;font-size:13px;line-height:1.2}
+.lens svg{width:34px;height:22px;fill:currentColor;fill-opacity:.28;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
 #zoomWrap{flex:1;display:flex;align-items:center;gap:8px;min-width:0}
 #zoom{flex:1;min-width:0;height:44px;accent-color:#fff}
 #zoomVal{font-variant-numeric:tabular-nums;min-width:3.2em;text-align:right}
-main{background:var(--bg);overflow:auto;padding:0 12px 16px}
-.row{display:flex;flex-wrap:wrap;gap:8px;padding:10px 0;position:sticky;top:0;background:var(--bg);z-index:1}
+main{background:var(--bg);display:flex;flex-direction:column;min-height:0}
+#results{flex:1;min-height:0;overflow:auto;padding:8px 12px 16px}
+.row{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);background:var(--panel)}
 #stats{color:var(--muted);font-size:13px;padding-bottom:8px}
 ol{list-style:none;margin:0;padding:0}
 li{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--border)}
@@ -79,9 +81,9 @@ select{min-height:44px;border:1px solid var(--border);border-radius:10px;backgro
     <button class="btn" id="clear">Clear</button>
     <label class="sel" id="camWrap" hidden>Camera <select id="cam"></select></label>
   </div>
-  <div id="stats" role="status"></div>
+  <div id="results"><div id="stats" role="status"></div>
   <p id="empty">Codes you scan appear here.</p>
-  <ol id="list"></ol>
+  <ol id="list"></ol></div>
 </main>
 <input type="file" id="file" accept="image/*" multiple hidden>
 <div id="toast" role="status" hidden></div>
