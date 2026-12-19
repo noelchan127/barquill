@@ -1,105 +1,273 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="__CSP__">
-<title>Barquill camera test</title>
-<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#ffffff">
+__CSP_META__
+<meta name="description" content="Offline QR code and barcode reader and generator. Nothing leaves your device.">
+<title>Barquill</title>
+__HEAD_EXTRA__
+<link rel="icon" href="data:image/svg+xml;base64,__ICON__">
 <style>
-:root{--font:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;--mono:ui-monospace,"Cascadia Mono",Consolas,monospace}
-[data-theme=light]{--bg:#f4f5f7;--panel:#fff;--panel2:#f0f2f5;--fg:#1c2025;--muted:#5d6571;--border:#dfe2e7;--accent:#2f6fde;--accent-fg:#fff;--ok:#1d7f4e;--bad:#b3261e;color-scheme:light}
-[data-theme=dark]{--bg:#121417;--panel:#1a1d21;--panel2:#24282e;--fg:#e6e8eb;--muted:#9aa2ad;--border:#2c3137;--accent:#4c8dff;--accent-fg:#fff;--ok:#56c98d;--bad:#ff8b82;color-scheme:dark}
+:root{--font:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+[data-theme=light]{--bg:#f1f3f7;--panel:#fff;--bar:#fff;--soft:#e7eaf1;--fg:#171a23;--muted:#586074;--line:#d6dae4;--ink:#2a3a9c;--ink-fg:#fff;--ink-soft:#e2e6fa;--good:#146c43;--good-bg:#dcf3e6;--warn:#7a4d00;--warn-bg:#fdeec9;--bad:#a3231b;--bad-bg:#fce1de;color-scheme:light}
+[data-theme=dark]{--bg:#0f121a;--panel:#191d28;--bar:#141823;--soft:#262c3b;--fg:#e7e9f0;--muted:#a0a8ba;--line:#2e3546;--ink:#a3b1ff;--ink-fg:#10163a;--ink-soft:#263060;--good:#7fdcab;--good-bg:#123524;--warn:#f4c869;--warn-bg:#3b2d0c;--bad:#ff9c93;--bad-bg:#441c19;color-scheme:dark}
 *{box-sizing:border-box}
-html,body{height:100%;margin:0}
-body{font:15px/1.45 var(--font);background:var(--bg);color:var(--fg);display:grid;grid-template-rows:auto minmax(0,56fr) minmax(0,44fr);overflow:hidden}
-button,select{font:inherit;color:inherit}
-button{cursor:pointer}
-button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--border)}
-header b{font-size:16px}
-header small{color:var(--muted)}
-.grow{flex:1}
-.btn{min-height:44px;padding:0 14px;border:1px solid var(--border);border-radius:10px;background:var(--panel2);white-space:nowrap}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
-.btn[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
 [hidden]{display:none!important}
-#stage{position:relative;background:#000;overflow:hidden}
-.native body{background:none}
-.native #stage{background:none}
+html,body{height:100%;margin:0}
+body{font:16px/1.45 var(--font);background:var(--bg);color:var(--fg);display:flex;flex-direction:column;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+h1{font-size:24px;font-weight:650;margin:0;letter-spacing:-.01em}
+h2{font-size:17px;font-weight:650;margin:0}
+p{margin:0}
+.small{font-size:14px;color:var(--muted)}
+/* ---- frame ---- */
+main{flex:1;min-height:0;position:relative}
+.screen{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;background:var(--bg)}
+.page{max-width:720px;margin:0 auto;padding:16px 16px 32px;display:flex;flex-direction:column;gap:16px}
+nav{display:flex;background:var(--bar);border-top:1px solid var(--line)}
+nav button{flex:1;min-height:60px;border:0;background:none;color:var(--muted);display:grid;justify-items:center;align-content:center;gap:2px;font-size:13px}
+nav button[aria-current]{color:var(--ink);font-weight:650}
+nav .mark{display:none}
+/* ---- buttons and fields ---- */
+.btn{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn svg{width:20px;height:20px}
+.btn.primary{background:var(--ink);border-color:var(--ink);color:var(--ink-fg);font-weight:600}
+.btn.danger{color:var(--bad)}
+.btn:disabled{opacity:.45;cursor:default}
+.link{border:0;background:none;color:var(--ink);font-weight:600;min-height:44px;padding:0 8px}
+.icon-btn{width:44px;height:44px;border:0;background:none;display:grid;place-items:center;border-radius:10px;color:var(--muted)}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.field{display:grid;gap:4px;min-width:0}
+.field>span{font-size:14px;color:var(--muted)}
+input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea{width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+textarea{resize:vertical}
+select{text-overflow:ellipsis}
+.tick{display:flex;align-items:center;gap:10px;min-height:44px}
+input[type=checkbox]{width:22px;height:22px;margin:0;accent-color:var(--ink);flex:none}
+input[type=range]{accent-color:var(--ink);min-height:44px}
+/* ---- a code in full ---- */
+.code-body{display:grid;gap:6px}
+.code-kind{color:var(--ink);font-weight:600;font-size:14px}
+.code-title{font-size:20px;line-height:1.3;overflow-wrap:anywhere;white-space:pre-wrap;font-variant-numeric:tabular-nums}
+.code-title.long{font-size:17px;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+.code-body>.link{justify-self:start;margin-left:-8px}
+.line{display:grid;grid-template-columns:96px 1fr auto;gap:0 10px;align-items:baseline}
+.line .name{color:var(--muted);font-size:14px}
+.line .value{overflow-wrap:anywhere;white-space:pre-wrap}
+.line .link{margin:-10px 0}
+.note{padding:10px 12px;border-radius:8px;background:var(--soft);font-size:14px}
+.note.warn{background:var(--warn-bg);color:var(--warn)}
+/* ---- scan ---- */
+#scan{overflow:hidden;background:#000}
+#stage{position:absolute;inset:0;touch-action:none;overflow:hidden}
+#video,#overlay,#tapArea{position:absolute;inset:0;width:100%;height:100%}
+#video{object-fit:cover}
+#overlay{pointer-events:none}
+.native body,.native #scan{background:none}
 .native #video{visibility:hidden}
-#video{width:100%;height:100%;object-fit:cover;display:block}
-#overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-#msg{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;padding:24px;text-align:center;color:#fff;background:#000}
-#controls{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 12px;background:linear-gradient(transparent,rgba(0,0,0,.7));color:#fff}
-#controls .btn{background:rgba(30,33,38,.85);border-color:rgba(255,255,255,.25)}
-#stage .ring{position:absolute;width:64px;height:64px;margin:-32px;border:2px solid #fff;border-radius:50%;pointer-events:none;animation:ring .7s ease-out forwards}
-@keyframes ring{from{transform:scale(1.3);opacity:1}to{transform:scale(.8);opacity:0}}
-#controls .btn[aria-pressed=true]{background:#ffd54a;color:#111}
-.icon{width:48px;height:48px;padding:0;border-radius:50%;display:grid;place-items:center;flex:none}
-.icon svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.icon .rays{display:none}
-.icon[aria-pressed=true] .rays{display:inline}
-#stage{touch-action:none}
-/* Lens buttons: small discs down the right side, each with a full-size (44 px) touch area. */
-#lenses{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column-reverse}
+#msg{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:16px;padding:32px;text-align:center;color:#fff;background:#0f121a}
+#lenses{position:absolute;right:4px;top:42%;transform:translateY(-50%);display:flex;flex-direction:column-reverse}
 .lens{width:48px;height:44px;padding:0;border:0;background:none;display:grid;place-items:center;color:#fff}
-.lens span{min-width:34px;height:34px;padding:0 5px;border-radius:17px;display:grid;place-items:center;background:rgba(20,22,26,.5);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
-.lens[aria-pressed=true] span{min-width:38px;height:38px;border-radius:19px;background:rgba(20,22,26,.72);color:#ffd54a;font-size:13px}
-.native #controls{background:none;right:auto}
-#zoomWrap{flex:1;display:flex;align-items:center;gap:8px;min-width:0}
-#zoom{flex:1;min-width:0;height:44px;accent-color:#fff}
-#zoomVal{font-variant-numeric:tabular-nums;min-width:3.2em;text-align:right}
-main{background:var(--bg);display:flex;flex-direction:column;min-height:0}
-#results{flex:1;min-height:0;overflow:auto;padding:0 12px 16px;scroll-snap-type:y mandatory;overflow-anchor:none}
-#stats:not(:empty){padding-top:8px;scroll-snap-align:start}
-li{scroll-snap-align:start}
-li:last-child{scroll-snap-align:end}
-.row{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);background:var(--panel)}
-#stats{color:var(--muted);font-size:13px;padding-bottom:8px}
-ol{list-style:none;margin:0;padding:0}
-li{padding:12px 0;border-top:1px solid var(--border)}
-li p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;font-size:17px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
-li p.whole{display:block}
-li small{color:var(--muted)}
-li .kind{color:var(--accent);font-weight:600}
-.line{display:grid;grid-template-columns:88px 1fr auto;gap:0 10px;align-items:baseline;padding:2px 0}
-.line span{overflow-wrap:anywhere;white-space:pre-wrap}
-.small{border:0;background:none;color:var(--accent);min-height:44px;margin:-12px 0;padding:0 8px}
-.note{margin:4px 0;padding:8px 10px;border-radius:8px;background:var(--panel2);font-size:14px}
-.acts{display:flex;flex-wrap:wrap;gap:8px;padding-top:8px}
-#empty{color:var(--muted);padding:12px 0}
-#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:10px;max-width:90vw}
-label.sel{display:flex;align-items:center;gap:8px}
-select{min-height:44px;border:1px solid var(--border);border-radius:10px;background:var(--panel2);padding:0 10px;max-width:60vw}
-@media (min-width:900px) and (min-height:480px){body{grid-template-rows:auto 1fr;grid-template-columns:3fr 2fr}header{grid-column:1/-1}}
+.lens span{min-width:34px;height:34px;padding:0 5px;border-radius:17px;display:grid;place-items:center;background:rgba(16,19,28,.55);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.lens[aria-pressed=true] span{min-width:38px;height:38px;border-radius:19px;background:rgba(16,19,28,.75);color:#ffd54a;font-size:13px}
+#hud{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;gap:12px;pointer-events:none;max-height:100%}
+#hud>*{pointer-events:auto}
+#controls{display:flex;align-items:center;gap:12px;padding:0 16px 16px;pointer-events:none}
+#controls>*{pointer-events:auto}
+.round{width:52px;height:52px;border-radius:50%;border:0;background:rgba(16,19,28,.6);color:#fff;display:grid;place-items:center}
+.round[aria-pressed=true]{background:#ffd54a;color:#171a23}
+.round .rays{display:none}
+.round[aria-pressed=true] .rays{display:inline}
+#photo{margin-left:auto}
+#zoomWrap,#camWrap{display:flex;align-items:center;gap:8px;color:#fff;min-width:0}
+#zoomWrap{flex:1;max-width:320px}
+#zoom{flex:1;min-width:60px}
+#camWrap select{background:rgba(16,19,28,.7);border-color:transparent;max-width:200px}
+.ring{position:absolute;width:64px;height:64px;margin:-32px;border:2px solid #fff;border-radius:50%;pointer-events:none;animation:ring .7s ease-out forwards}
+@keyframes ring{from{transform:scale(1.3);opacity:1}to{transform:scale(.8);opacity:0}}
+#card{background:var(--panel);border-radius:18px 18px 0 0;min-height:0;display:flex;flex-direction:column;animation:rise .18s ease-out;max-height:min(58vh,480px)}
+#card.whole{max-height:78vh}
+@keyframes rise{from{transform:translateY(24px)}}
+#cardHead{display:flex;align-items:center;gap:8px;padding:6px 6px 0 18px}
+#cardCount{flex:1;font-size:14px;color:var(--muted)}
+#cardList{list-style:none;margin:0;padding:0 18px 18px;overflow:auto;overscroll-behavior:contain}
+#cardList li{display:grid;gap:10px;padding:8px 0 4px}
+#cardList li+li{border-top:1px solid var(--line);margin-top:14px;padding-top:16px}
+#desk{position:absolute;inset:0;overflow:auto;background:var(--bg);display:grid;place-items:center;padding:24px;z-index:1}
+.drop{width:min(560px,100%);border:2px dashed var(--line);border-radius:18px;padding:40px 28px;display:grid;justify-items:center;gap:18px;text-align:center;background:var(--panel)}
+.drop .acts{justify-content:center}
+#desk:not([hidden])~#hud #controls,#desk:not([hidden])~#msg{display:none}
+#hud{z-index:2}
+#dropHint{position:fixed;inset:12px;border:3px dashed var(--ink);border-radius:18px;background:var(--ink-soft);color:var(--ink);display:grid;place-items:center;font-size:22px;font-weight:650;z-index:50;pointer-events:none}
+/* ---- history ---- */
+#history .page{gap:12px}
+.head{display:flex;align-items:center;justify-content:space-between;min-height:44px}
+#historyTools{display:grid;gap:10px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2}
+#filters{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px}
+.chip{min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:20px;background:var(--panel);white-space:nowrap;flex:none}
+.chip[aria-pressed=true],.kind[aria-pressed=true]{background:var(--ink-soft);border-color:var(--ink);color:var(--ink);font-weight:600}
+#historyList{list-style:none;margin:0;padding:0}
+.day{font-weight:650;padding:14px 0 6px}
+.item{display:flex;align-items:center;border-top:1px solid var(--line)}
+.item-open{flex:1;min-width:0;display:flex;align-items:center;gap:14px;border:0;background:none;text-align:left;padding:10px 0;min-height:60px}
+.item-open>svg{color:var(--muted)}
+.item-open[aria-pressed=true]>svg{color:var(--ink)}
+.item-words{min-width:0;display:grid}
+.item-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+.item-sub,.item-note{font-size:14px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item-note{color:var(--fg)}
+.star{width:44px;height:44px;border:0;background:none;display:grid;place-items:center;color:var(--muted);flex:none}
+.star[aria-pressed=true]{color:#c98a00}
+[data-theme=dark] .star[aria-pressed=true]{color:#ffd54a}
+#historyEmpty{padding:48px 16px;text-align:center;color:var(--muted)}
+#chooseBar{position:sticky;bottom:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:grid;gap:8px}
+#chooseBar .head{min-height:0}
+/* ---- dialogs ---- */
+dialog{border:0;padding:0;background:var(--panel);color:inherit;width:min(560px,100%);max-width:100%;max-height:min(88vh,760px);border-radius:18px}
+dialog::backdrop{background:rgba(10,12,20,.55)}
+#detail[open]{display:flex;flex-direction:column}
+#detailBody{display:grid;gap:14px;padding:0 20px 22px;overflow:auto;overscroll-behavior:contain}
+.dialog-head{display:flex;justify-content:flex-end;padding:6px 6px 0}
+#clearAsk[open]{display:grid;gap:16px;padding:22px;width:min(420px,calc(100% - 32px))}
+@media (max-width:640px){#detail{margin:auto 0 0;border-radius:18px 18px 0 0;width:100%}}
+/* ---- create ---- */
+#kinds{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.kind{display:grid;justify-items:center;align-content:center;gap:4px;min-height:68px;padding:6px 2px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font-size:13px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:14px;align-content:start;min-width:0}
+.box .field input,.box .field select,.box .field textarea{background:var(--bg)}
+#fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#fields>*{grid-column:1/-1}
+#fields>.half{grid-column:auto}
+#preview{display:grid;justify-items:center;align-content:center;gap:8px;min-height:200px;text-align:center}
+#preview canvas{max-width:100%;max-height:280px;height:auto;width:auto;border-radius:4px;box-shadow:0 0 0 1px var(--line)}
+.hint{color:var(--muted)}
+.problem{color:var(--bad)}
+.verdict{display:grid;gap:2px;padding:12px 14px;border-radius:10px;font-size:15px}
+.verdict.good{background:var(--good-bg);color:var(--good)}
+.verdict.risky{background:var(--warn-bg);color:var(--warn)}
+.verdict.bad{background:var(--bad-bg);color:var(--bad)}
+.verdict.busy{background:var(--soft);color:var(--muted)}
+#output{display:grid;gap:12px}
+.colours{display:flex;flex-wrap:wrap;gap:16px;align-items:center}
+.colours label{display:flex;align-items:center;gap:8px}
+input[type=color]{width:48px;height:44px;padding:2px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+#logoTools{display:grid;gap:4px}
+/* ---- settings ---- */
+.row{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.row select{width:auto}
+details{border-top:1px solid var(--line);padding:4px 0}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-height:320px;overflow:auto;background:var(--soft);padding:12px;border-radius:8px}
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:8px 18px;border-radius:12px;display:flex;align-items:center;gap:8px;min-height:44px;max-width:calc(100vw - 24px);width:max-content;z-index:60}
+#toast .link{color:inherit;text-decoration:underline}
+/* ---- wide windows ---- */
+@media (min-width:820px){
+body{flex-direction:row-reverse}
+nav{flex-direction:column;width:104px;border-top:0;border-right:1px solid var(--line);padding:16px 8px;gap:6px}
+nav button{flex:none;min-height:68px;border-radius:12px}
+nav button[aria-current]{background:var(--ink-soft)}
+nav .mark{display:grid;place-items:center;color:var(--ink);padding:0 0 14px}
+nav .mark svg{width:44px;height:44px;stroke:none;fill:currentColor}
+.page{padding:24px 28px 40px}
+#create .page{max-width:1080px}
+#makeGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,400px);gap:20px;align-items:start}
+#makeGrid>.out{position:sticky;top:0;order:2}
+#kinds{grid-template-columns:repeat(10,1fr)}
+#preview canvas{max-height:340px}
+#hud{align-items:center}#controls{align-self:stretch}
+#card{width:min(560px,calc(100% - 32px));border-radius:18px;margin-bottom:16px;border:1px solid var(--line);order:-1}
+#toast{bottom:24px}
+}
+@media (max-width:819px){#makeGrid{display:grid;gap:16px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 </head>
 <body>
-<header><b>Barquill</b><small>test __VERSION__ · build __BUILD__</small><span class="grow"></span><button class="btn" id="theme"></button></header>
-<section id="stage" aria-label="Camera">
-  <video id="video" playsinline muted></video>
-  <canvas id="overlay"></canvas>
-  <div id="lenses" role="group" aria-label="Zoom" hidden></div>
-  <div id="controls" hidden>
-    <button class="btn icon" id="torch" aria-label="Torch" title="Torch" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7h9v2.5l-2.5 3V21h-4v-8.5l-2.5-3zM12 14.5v2"/><path class="rays" d="M12 1.5v2.5M6.5 2.5l1.3 2M17.5 2.5l-1.3 2"/></svg></button>
-    <div id="zoomWrap" hidden><input type="range" id="zoom" aria-label="Zoom"><span id="zoomVal"></span></div>
-  </div>
-  <div id="msg"><span id="msgText">Getting ready…</span><button class="btn primary" id="start" hidden>Start camera</button></div>
-</section>
+<svg hidden style="display:none"><symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/></symbol><symbol id="i-create" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6M14 17h6"/></symbol><symbol id="i-history" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5M12 8v4.5l3 2"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4.8A.8.8 0 0 1 4 14.2V5a1 1 0 0 1 1-1h9.2a.8.8 0 0 1 .8.8V5"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4M8 7.5 12 3.5l4 4M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/></symbol><symbol id="i-picture" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m4 17 5-4 3 2.5 4-4.5 4.5 4.5"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="m12 4 2.4 5 5.6.7-4.1 3.8 1.1 5.5-5-2.8-5 2.8 1.1-5.5L4 9.7 9.6 9z"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></symbol><symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3 9.5a13 13 0 0 1 18 0M6 13a8.5 8.5 0 0 1 12 0M9 16.2a4.2 4.2 0 0 1 6 0"/><circle cx="12" cy="19" r=".8" fill="currentColor"/></symbol><symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.7"/><path d="M5 20c.5-4 3.2-6 7-6s6.5 2 7 6"/></symbol><symbol id="i-bars" viewBox="0 0 24 24"><path d="M4 5v14M7 5v14M11 5v14M12.5 5v14M16 5v14M20 5v14"/></symbol><symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8 3.5v4M16 3.5v4"/></symbol><symbol id="i-mail" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4 7.5 8 6 8-6"/></symbol><symbol id="i-phone" viewBox="0 0 24 24"><path d="M6 4h3l1.5 4.5L8.5 10a11 11 0 0 0 5.5 5.5l1.5-2 4.5 1.5v3a2 2 0 0 1-2 2A14 14 0 0 1 4 6a2 2 0 0 1 2-2z"/></symbol><symbol id="i-message" viewBox="0 0 24 24"><path d="M4 6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 4v-4H5a1 1 0 0 1-1-1z"/></symbol><symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21c4-4.5 6.5-7.7 6.5-11a6.5 6.5 0 0 0-13 0c0 3.3 2.5 6.5 6.5 11z"/><circle cx="12" cy="10" r="2.3"/></symbol><symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l3 3"/></symbol><symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></symbol><symbol id="i-bin" viewBox="0 0 24 24"><path d="M5 7h14M9.5 7V4.5h5V7M7 7l.8 12.5h8.4L17 7"/></symbol><symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></symbol><symbol id="i-checked" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="currentColor"/><path d="m8.5 12 2.5 2.5 4.5-5" stroke="var(--panel)"/></symbol><symbol id="i-screen" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16.5V20"/></symbol><symbol id="i-paste" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3.5h6V5M9 11h6M9 15h4"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.5-2.5h5L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.5"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol><symbol id="i-starred" viewBox="0 0 24 24"><path fill="currentColor" d="m12 4 2.4 5 5.6.7-4.1 3.8 1.1 5.5-5-2.8-5 2.8 1.1-5.5L4 9.7 9.6 9z"/></symbol></svg>
 <main>
-  <div class="row">
-    <button class="btn primary" id="photo">Scan a photo</button>
-    <button class="btn" id="report">Copy report</button>
-    <button class="btn" id="clear">Clear</button>
-    <label class="sel" id="camWrap" hidden>Camera <select id="cam"></select></label>
+<section class="screen" id="scan" aria-label="Scan">
+  <div id="stage" role="group" aria-label="Camera off">
+    <video id="video" playsinline muted></video><div id="tapArea"></div><canvas id="overlay"></canvas>
+    <div id="lenses" role="group" aria-label="Zoom" hidden></div>
   </div>
-  <div id="results"><div id="stats" role="status"></div>
-  <p id="empty">Codes you scan appear here.</p>
-  <ol id="list"></ol></div>
+  <div id="desk" hidden><div class="drop">
+    <h1>Drop a picture with a code here</h1>
+    <p class="small">Or copy a screenshot and press Ctrl+V. Pictures stay on this computer.</p>
+    <div class="acts"><button class="btn primary" id="openPicture"><svg aria-hidden="true"><use href="#i-picture"/></svg>Open a picture</button><button class="btn" id="paste"><svg aria-hidden="true"><use href="#i-paste"/></svg>Paste</button><button class="btn" id="screen"><svg aria-hidden="true"><use href="#i-screen"/></svg>Scan the screen</button><button class="btn" id="webcam"><svg aria-hidden="true"><use href="#i-camera"/></svg>Use the webcam</button></div>
+  </div></div>
+  <div id="msg"><span id="msgText">Getting ready…</span><button class="btn primary" id="start" hidden>Start the camera</button></div>
+  <div id="hud">
+    <div id="controls">
+      <button class="round" id="torch" aria-label="Torch" title="Torch" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7h9v2.5l-2.5 3V21h-4v-8.5l-2.5-3zM12 14.5v2"/><path class="rays" d="M12 1.5v2.5M6.500 2.500l1.300 2M17.500 2.500l-1.300 2"/></svg></button>
+      <label id="camWrap" hidden><select id="cam" aria-label="Camera"></select></label>
+      <div id="zoomWrap" hidden><input type="range" id="zoom" aria-label="Zoom"><span id="zoomVal"></span></div>
+      <button class="round" id="photo" aria-label="Scan a photo" title="Scan a photo"><svg aria-hidden="true"><use href="#i-picture"/></svg></button>
+    </div>
+    <div id="card" hidden>
+      <div id="cardHead"><span id="cardCount" role="status"></span><button class="link" id="cardMore" hidden></button><button class="icon-btn" id="cardClose" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+      <ol id="cardList"></ol>
+    </div>
+  </div>
+</section>
+<section class="screen" id="create" aria-label="Create" hidden><div class="page">
+  <h1>Create a code</h1>
+  <div id="kinds" role="group" aria-label="What the code holds"></div>
+  <div id="makeGrid">
+    <div class="box out">
+      <div id="preview" aria-live="polite"><p class="hint">Fill in the form to see the code.</p></div>
+      <div id="verdict" class="verdict" role="status" hidden></div>
+      <div id="output" hidden>
+        <p class="small" id="printSize"></p>
+        <div class="acts"><button class="btn primary" id="savePng">Save picture</button><button class="btn" id="sharePng"><svg aria-hidden="true"><use href="#i-share"/></svg>Share</button><button class="btn" id="copyPng"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copy picture</button><button class="btn" id="saveSvg">Save for print (SVG)</button></div>
+        <label class="field"><span>Picture size</span><select id="size"><option value="512">Small, about 512 pixels wide</option><option value="1024">Medium, about 1024 pixels wide</option><option value="2048">Large, about 2048 pixels wide</option></select></label>
+      </div>
+    </div>
+    <div class="box">
+      <form id="fields" autocomplete="off"></form>
+      <label class="field"><span>Code type</span><select id="format"></select></label>
+      <label class="field" id="levelBox"><span>Error correction (how much damage it survives)</span><select id="level"></select></label>
+      <div class="colours"><label><input type="color" id="fg">Code</label><label><input type="color" id="bg">Background</label><button class="link" id="colourReset">Black on white</button></div>
+      <div id="logoBox">
+        <div class="acts"><button class="btn" id="logoAdd"><svg aria-hidden="true"><use href="#i-picture"/></svg><span>Add a logo</span></button></div>
+        <div id="logoTools" hidden><label class="field"><span>Logo size</span><input type="range" id="logoSize" min="10" max="25" step="1"></label><label class="tick"><input type="checkbox" id="logoRound"><span>Round logo</span></label><div><button class="link" id="logoRemove">Remove logo</button></div></div>
+      </div>
+    </div>
+  </div>
+</div></section>
+<section class="screen" id="history" aria-label="History" hidden><div class="page">
+  <div class="head"><h1>History</h1><button class="link" id="chooseStart">Select</button></div>
+  <div class="note warn" id="notSaving" hidden>New codes are not being saved. <button class="link" id="saveAgain">Save them again</button></div>
+  <div class="note warn" id="storageProblem" hidden>This device is not letting Barquill save. Codes will be lost when you close it, so export or back up now.</div>
+  <div id="historyTools"><input type="search" id="search" placeholder="Search codes and notes" aria-label="Search codes and notes" autocomplete="off"><div id="filters" role="group" aria-label="Show"></div></div>
+  <p id="historyEmpty" hidden></p>
+  <ol id="historyList"></ol>
+  <button class="btn" id="historyMore" hidden>Show more</button>
+  <div id="chooseBar" hidden><div class="head"><span id="chooseCount" role="status"></span><button class="link" id="chooseCancel">Done</button></div><div class="acts"><button class="btn" id="chooseAll">All</button><button class="btn" id="chooseCopy">Copy</button><button class="btn" id="chooseExport">Export</button><button class="btn danger" id="chooseDelete">Delete</button></div></div>
+</div></section>
+<section class="screen" id="settings" aria-label="Settings" hidden><div class="page">
+  <h1>Settings</h1>
+  <div class="box"><label class="row"><span>Theme</span><select id="themeChoice"><option value="auto">Same as this device</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div>
+  <div class="box"><h2>History</h2><label class="tick"><input type="checkbox" id="saveCodes"><span>Save the codes I scan and create</span></label><p class="small"><span id="savedCount"></span> Nothing is sent anywhere. Uninstalling the app deletes them, so make a backup first.</p>
+    <div class="acts"><button class="btn" id="backup">Back up</button><button class="btn" id="restore">Restore</button><button class="btn" id="exportAll">Export to a spreadsheet</button><button class="btn danger" id="clearAll">Clear history</button></div>
+    <p class="small">Backups and exports hold everything in plain form, including Wi-Fi passwords. Keep them somewhere safe.</p></div>
+  <div class="box"><h2>About</h2><p>Barquill __VERSION__ <span class="small">(build __BUILD__)</span></p><p class="small">Copyright © 2026 Noel Chan. Free software under the GNU General Public License, version 3 or later, with no warranty. It works without any internet connection and sends nothing.</p><p class="small">QR Code is a registered trademark of DENSO WAVE INCORPORATED.</p>
+    <div class="acts"><button class="btn" id="report">Copy problem report</button></div><p class="small">The report describes the device and camera. It never includes your codes.</p>
+    <div><details><summary>Scanning and drawing engine: ZXing-C++ (Apache 2.0)</summary><pre>__APACHE_LIC__</pre></details><details><summary>zxing-wasm (MIT)</summary><pre>__ZXW_LIC__</pre></details><details><summary>Zint barcode library (BSD 3-Clause)</summary><pre>__ZINT_LIC__</pre></details>__EXTRA_LICENSES__</div></div>
+</div></section>
 </main>
-<input type="file" id="file" accept="image/*" multiple hidden>
+<nav aria-label="Main"><div class="mark"><svg viewBox="20 20 68 68" aria-hidden="true">__MARK__</svg></div><button id="to-scan"><svg aria-hidden="true"><use href="#i-scan"/></svg>Scan</button><button id="to-create"><svg aria-hidden="true"><use href="#i-create"/></svg>Create</button><button id="to-history"><svg aria-hidden="true"><use href="#i-history"/></svg>History</button><button id="to-settings"><svg aria-hidden="true"><use href="#i-settings"/></svg>Settings</button></nav>
+<dialog id="detail" aria-label="Code details"><div class="dialog-head"><button class="icon-btn" id="detailClose" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div><div id="detailBody"></div></dialog>
+<dialog id="clearAsk" aria-label="Clear history"><p id="clearText"></p><div class="acts"><button class="btn" id="clearNo">Keep them</button><button class="btn danger" id="clearYes">Delete all</button></div></dialog>
+<div id="dropHint" hidden>Drop the picture to scan it</div>
 <div id="toast" role="status" hidden></div>
+<input type="file" id="file" accept="image/*" multiple hidden>
+<input type="file" id="logoFile" accept="image/*" hidden>
+<input type="file" id="restoreFile" accept=".json,application/json" hidden>
 <script type="text/plain" id="w-reader">__WORKER__</script>
 <script type="application/octet-stream" id="wasm">__WASM__</script>
 <script>__APP__</script>

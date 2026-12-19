@@ -1,25 +1,34 @@
-// Builds the single-file page used by every edition: dist/barquill-v<version>.html
+// Builds every copy of the page from src/: the single file, the Android and Windows copies, and the web version.
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { build } from 'esbuild';
 
 const VERSION = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
 const BUILD = process.env.GITHUB_RUN_NUMBER || 'local'; // tells test builds apart without changing the version
-const common = { bundle: true, minify: true, write: false, format: 'iife', charset: 'utf8', target: ['chrome100', 'firefox115', 'safari16.4'], define: { __APP_VERSION__: JSON.stringify(VERSION), __BUILD__: JSON.stringify(BUILD) }, legalComments: 'none' };
+const common = { bundle: true, minify: true, write: false, format: 'iife', charset: 'utf8', target: ['chrome107', 'firefox115', 'safari16.4'], define: { __APP_VERSION__: JSON.stringify(VERSION), __BUILD__: JSON.stringify(BUILD) }, legalComments: 'none' };
 const bundle = async (file) => (await build({ ...common, entryPoints: [file] })).outputFiles[0].text;
 const safeScript = (s) => s.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
+const html = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const read = (f) => fs.readFileSync(f, 'utf8');
 
-// No network sources at all: the page cannot load or send anything.
-const CSP = "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src blob: mediastream:; connect-src 'none'; base-uri 'none'; form-action 'none'";
+// No network sources at all: the page cannot load or send anything. The Android copy may talk to its own shell, and the
+// web version to its own address (for working offline).
+const csp = (connect, more = '') => `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:${more ? " 'self'" : ''}; style-src 'unsafe-inline'; img-src data: blob:${more ? " 'self'" : ''}; media-src blob: mediastream:; connect-src ${connect}; base-uri 'none'; form-action 'none'${more}">`;
 const parts = {
-  __CSP__: CSP, __VERSION__: VERSION, __BUILD__: BUILD,
-  __WORKER__: safeScript(await bundle('src/reader-worker.js')),
-  __WASM__: zlib.gzipSync(fs.readFileSync('node_modules/zxing-wasm/dist/reader/zxing_reader.wasm'), { level: 9 }).toString('base64'),
-  __APP__: safeScript(await bundle('src/main.js')),
+  VERSION, BUILD, ICON: Buffer.from(read('assets/icon.svg')).toString('base64'), MARK: read('assets/mark.svg').replace(/^<svg[^>]*>|<\/svg>$/g, ''),
+  APACHE_LIC: html(read('web/LICENSE-Apache-2.0.txt')), ZXW_LIC: html(read('node_modules/zxing-wasm/LICENSE')), ZINT_LIC: html(read('web/LICENSE-zint.txt')),
+  WORKER: safeScript(await bundle('src/reader-worker.js')), WASM: zlib.gzipSync(fs.readFileSync('node_modules/zxing-wasm/dist/full/zxing_full.wasm'), { level: 9 }).toString('base64'), APP: safeScript(await bundle('src/main.js')),
 };
-const html = fs.readFileSync('src/index.html', 'utf8').replace(/__(CSP|VERSION|BUILD|WORKER|WASM|APP)__/g, (m) => parts[m]);
-fs.rmSync('dist', { recursive: true, force: true }); fs.mkdirSync('dist');
-fs.writeFileSync(`dist/barquill-v${VERSION}.html`, html);
-// The Android app fetches camera pictures from its own shell, so that copy may talk to its own (made-up) address.
-fs.mkdirSync('dist/android'); fs.writeFileSync('dist/android/index.html', html.replace("connect-src 'none'", "connect-src 'self'"));
-console.log(`dist/barquill-v${VERSION}.html ${(html.length / 1048576).toFixed(2)} MB`);
+const page = (o) => read('src/index.html').replace(/__([A-Z_]+?)__/g, (all, k) => ({ CSP_META: '', HEAD_EXTRA: '', EXTRA_LICENSES: '', ...o }[k] ?? parts[k] ?? all));
+const rust = fs.existsSync('desktop/THIRD_PARTY_LICENSES.md') ? `<details><summary>Tauri and other Rust libraries (Windows app)</summary><pre>${html(read('desktop/THIRD_PARTY_LICENSES.md')).replace(/&amp;quot;/g, '&quot;')}</pre></details>` : '';
+
+fs.rmSync('dist', { recursive: true, force: true }); for (const d of ['android', 'tauri', 'pages']) fs.mkdirSync('dist/' + d, { recursive: true });
+const single = page({ CSP_META: csp("'none'") });
+fs.writeFileSync(`dist/barquill-v${VERSION}.html`, single);
+fs.writeFileSync('dist/android/index.html', page({ CSP_META: csp("'self'") }));
+fs.writeFileSync('dist/tauri/index.html', page({ EXTRA_LICENSES: rust })); // its rules are in desktop/tauri.conf.json
+fs.writeFileSync('dist/pages/index.html', page({ CSP_META: csp("'self'", "; manifest-src 'self'"), HEAD_EXTRA: '<link rel="manifest" href="manifest.webmanifest">\n<link rel="apple-touch-icon" href="icon-192.png">\n<script>if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js"))</script>' }));
+fs.writeFileSync('dist/pages/sw.js', read('web/sw.js').replaceAll('__VERSION__', `${VERSION}-${BUILD}`));
+for (const f of ['manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) fs.copyFileSync('web/' + f, 'dist/pages/' + f);
+fs.writeFileSync('dist/pages/.nojekyll', '');
+console.log(`Barquill ${VERSION} (build ${BUILD}): ${(single.length / 1048576).toFixed(2)} MB per page`);

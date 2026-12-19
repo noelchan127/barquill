@@ -1,5 +1,5 @@
-// Reads codes off the main thread. The engine (zxing-cpp, WebAssembly) is passed in, so nothing is ever downloaded.
-import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
+// Reads and makes codes off the main thread. The engine (zxing-cpp, WebAssembly) is passed in, so nothing is ever downloaded.
+import { prepareZXingModule, readBarcodes, writeBarcode } from 'zxing-wasm/full';
 import { barsAgree, pdfAgrees } from './verify.js';
 
 const LIVE = { tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, minLineCount: 4, maxNumberOfSymbols: 12 };
@@ -78,6 +78,17 @@ self.onmessage = async ({ data }) => {
         r.codes.forEach((c) => { if (c.format.includes('PDF417') && c.checked !== 'yes' && !again.has(c.text)) c.unsure = true; });
       }
       self.postMessage({ id, ok: true, ...r });
+    } else if (type === 'make') {
+      // One grid per set of options, so the page can pick the strongest error correction that costs no extra size.
+      const made = [];
+      for (const options of data.options) {
+        const r = await writeBarcode(data.text, { format: data.format, options, addQuietZones: false, scale: 1 });
+        made.push(r.error || !r.symbol || !r.symbol.width ? { error: r.error || 'nothing made' } : { w: r.symbol.width, h: r.symbol.height, data: r.symbol.data.slice(0, r.symbol.width * r.symbol.height) });
+      }
+      self.postMessage({ id, ok: true, made });
+    } else if (type === 'check') {
+      const { image } = pixels(data.bitmap, null, 4000), found = await readBarcodes(image, PHOTO);
+      self.postMessage({ id, ok: true, codes: found.filter((r) => r.isValid).map((r) => ({ text: r.text, format: r.format, unused: (() => { try { return JSON.parse(r.extra || '{}').UEC; } catch { return undefined; } })() })) });
     }
   } catch (e) {
     self.postMessage({ id, ok: false, error: String((e && e.message) || e) });

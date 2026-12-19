@@ -1,0 +1,149 @@
+// The Create screen: a form for what the code should hold, how it looks, and whether it will scan.
+import { $, el, button, toast, saveFile, shareImage, canShare, host, load, save } from './ui.js';
+import { BUILD, VALUES } from './payload.js';
+import { layout, toSvg, toCanvas, contrast, brightness } from './draw.js';
+import { ask } from './scan.js';
+import { formatName } from './result.js';
+
+const F = (key, label, more = {}) => ({ key, label, ...more });
+const KINDS = {
+  link: ['Link', 'link', [F('url', 'Web address', { mode: 'url', hint: 'example.com' })]],
+  text: ['Text', 'text', [F('text', 'Text', { area: 4 })]],
+  wifi: ['Wi-Fi', 'wifi', [F('ssid', 'Network name'), F('password', 'Password', { off: (f) => f.security === 'nopass' }), F('security', 'Security', { options: [['WPA', 'WPA, WPA2 or WPA3 (usual)'], ['WEP', 'WEP (very old)'], ['nopass', 'None']] }), F('hidden', 'The network name is hidden', { tick: true })]],
+  contact: ['Contact', 'person', [F('first', 'First name', { half: true }), F('last', 'Last name', { half: true }), F('phone', 'Mobile', { mode: 'tel', half: true }), F('phone2', 'Work phone', { mode: 'tel', half: true }), F('email', 'Email', { mode: 'email' }), F('company', 'Company', { half: true }), F('job', 'Job title', { half: true }), F('site', 'Website', { mode: 'url' }), F('address', 'Address'), F('note', 'Note')]],
+  email: ['Email', 'mail', [F('to', 'To', { mode: 'email' }), F('subject', 'Subject'), F('body', 'Message', { area: 3 })]],
+  phone: ['Phone', 'phone', [F('number', 'Phone number', { mode: 'tel' })]],
+  sms: ['Message', 'message', [F('number', 'Phone number', { mode: 'tel' }), F('body', 'Message', { area: 3 })]],
+  event: ['Event', 'calendar', [F('title', 'Title'), F('allDay', 'All day', { tick: true }), F('start', 'Starts', { when: true, half: true }), F('end', 'Ends', { when: true, half: true }), F('place', 'Where'), F('details', 'Details', { area: 2 })]],
+  place: ['Location', 'pin', [F('lat', 'Latitude', { half: true, hint: '-37.8183' }), F('lon', 'Longitude', { half: true, hint: '144.9671' }), F('name', 'Name of the place')]],
+  barcode: ['Barcode', 'bars', [F('value', 'Number or text')]],
+};
+const SQUARE = [['QRCode', 'QR code'], ['MicroQRCode', 'Micro QR (tiny, little text)'], ['RMQRCode', 'rMQR (long and narrow)'], ['DataMatrix', 'Data Matrix (small parts)'], ['Aztec', 'Aztec (tickets)'], ['PDF417', 'PDF417 (cards, documents)']];
+const LINEAR = [['EAN13', 'EAN-13 (shop products)'], ['EAN8', 'EAN-8 (small products)'], ['UPCA', 'UPC-A (US products)'], ['UPCE', 'UPC-E (small US products)'], ['Code128', 'Code 128 (labels, parcels)'], ['Code39', 'Code 39 (industrial)'], ['Code93', 'Code 93'], ['Codabar', 'Codabar (libraries)'], ['ITF14', 'ITF-14 (cartons)'], ['ITF', 'ITF']];
+const LEVELS = { QRCode: [['L', 'Low, 7%'], ['M', 'Medium, 15%'], ['Q', 'High, 25%'], ['H', 'Highest, 30%']], MicroQRCode: [['L', 'Low, 7%'], ['M', 'Medium, 15%']], RMQRCode: [['M', 'Medium, 15%'], ['H', 'Highest, 30%']], Aztec: [['10%', 'Low, 10%'], ['23%', 'Medium, 23%'], ['36%', 'High, 36%'], ['50%', 'Highest, 50%']], PDF417: [['1', 'Low'], ['3', 'Medium'], ['5', 'High'], ['6', 'Highest']] };
+const QUIET = { QRCode: 4, MicroQRCode: 2, RMQRCode: 2, DataMatrix: 2, Aztec: 2, PDF417: 2 };
+
+let app, kind = 'link', values = {}, square = 'QRCode', linear = 'EAN13', level = 'auto', fg = '#000000', bg = '#ffffff', logo = null, share = 0.2, round = false, size = 1024;
+let model = null, made = null, turn = 0;
+const format = () => (kind === 'barcode' ? linear : square);
+const f = () => (values[kind] = values[kind] || (kind === 'wifi' ? { security: 'WPA' } : {}));
+
+// ---------------------------------------------------------------- form
+function form() {
+  $('kinds').replaceChildren(...Object.entries(KINDS).map(([k, [name, ic]]) => { const b = button(name, () => { kind = k; form(); change(); }, 'kind', ic); b.setAttribute('aria-pressed', String(k === kind)); return b; }));
+  const types = kind === 'barcode' ? LINEAR : SQUARE; $('format').replaceChildren(...types.map(([v, n]) => new Option(n, v, false, v === format())));
+  $('fields').replaceChildren(...KINDS[kind][2].map(field)); $('fields').onsubmit = (e) => e.preventDefault(); options();
+}
+function field(d) {
+  const v = f(), box = el('label', d.tick ? 'tick' : 'field' + (d.half ? ' half' : '')), set = (x) => { v[d.key] = x; change(); if (d.key === 'security' || d.key === 'allDay') form(); };
+  let i;
+  if (d.options) { i = el('select'); i.append(...d.options.map(([val, n]) => new Option(n, val, false, val === v[d.key]))); i.onchange = () => set(i.value); } else if (d.tick) { i = el('input'); i.type = 'checkbox'; i.checked = !!v[d.key]; i.onchange = () => set(i.checked); } else {
+    i = el(d.area ? 'textarea' : 'input'); if (d.area) i.rows = d.area; else { i.type = d.when ? (v.allDay ? 'date' : 'datetime-local') : 'text'; if (d.mode) i.inputMode = d.mode; }
+    i.value = d.when && v[d.key] ? (v.allDay ? v[d.key].slice(0, 10) : v[d.key].length === 10 ? v[d.key] + 'T09:00' : v[d.key]) : v[d.key] || ''; if (d.when) v[d.key] = i.value;
+    i.autocomplete = 'off'; i.autocapitalize = /url|email/.test(d.mode || '') || /ssid|password|value/.test(d.key) ? 'none' : 'sentences'; i.spellcheck = !!d.area; if (d.hint) i.placeholder = d.hint; i.oninput = () => set(i.value); i.disabled = !!(d.off && d.off(v));
+  }
+  i.name = d.key; box.append(...(d.tick ? [i, el('span', '', d.label)] : [el('span', '', d.label), i])); return box;
+}
+function options() {
+  const levels = LEVELS[format()]; $('levelBox').hidden = !levels;
+  if (levels) { if (level !== 'auto' && !levels.some((l) => l[0] === level)) level = 'auto'; $('level').replaceChildren(new Option('Automatic (best for this code)', 'auto', false, level === 'auto'), ...levels.map(([v, n]) => new Option(n, v, false, v === level))); }
+  $('logoBox').hidden = format() !== 'QRCode'; $('logoTools').hidden = !logo; $('logoAdd').lastChild.textContent = logo ? 'Change picture' : 'Add a logo';
+  $('fg').value = fg; $('bg').value = bg; $('logoSize').value = Math.round(share * 100); $('logoRound').checked = round; $('size').value = String(size);
+}
+
+// ---------------------------------------------------------------- making
+let timer; function change() { clearTimeout(timer); timer = setTimeout(make, 120); }
+function nothing(text, isError) { model = made = null; $('preview').replaceChildren(el('p', isError ? 'problem' : 'hint', text)); $('verdict').hidden = $('output').hidden = true; }
+async function make() {
+  const mine = ++turn, fmt = format(), r = kind === 'barcode' ? VALUES[fmt]((f().value || '')) : BUILD[kind](f());
+  if (r.error !== undefined) { nothing(r.error || { barcode: 'Type a number to see the barcode.' }[kind] || 'Fill in the form to see the code.', !!r.error); return; }
+  const levels = LEVELS[fmt], hasLogo = logo && fmt === 'QRCode', extra = fmt === 'DataMatrix' ? 'forceSquare' : '';
+  const tries = !levels ? [extra] : level !== 'auto' ? ['ecLevel=' + level] : hasLogo ? ['ecLevel=H', 'ecLevel=Q'] : fmt === 'QRCode' ? ['ecLevel=M', 'ecLevel=Q', 'ecLevel=H', 'ecLevel=L'] : fmt === 'RMQRCode' ? ['ecLevel=M', 'ecLevel=H'] : [''];
+  let out; try { out = (await ask({ type: 'make', text: r.text, format: fmt === 'ITF14' ? 'ITF' : fmt, options: tries })).made; } catch (e) { out = [{ error: String(e.message || e) }]; }
+  if (mine !== turn) return;
+  // Automatic: start from medium and take any stronger level that makes the code no bigger.
+  let pick = out.findIndex((m) => !m.error); if (pick < 0) { nothing(tooMuch(fmt, out[0].error), true); return; }
+  if (level === 'auto' && !hasLogo && pick === 0) out.forEach((m, i) => { if (!m.error && i < 3 && m.w === out[0].w && m.h === out[0].h) pick = i; });
+  const g = out[pick], isLinear = kind === 'barcode', grid = trim(g, isLinear);
+  made = { text: r.text, format: fmt, level: (tries[pick].match(/ecLevel=(.+)/) || [])[1] };
+  model = { grid, linear: isLinear, quiet: isLinear ? 11 : QUIET[fmt], caption: isLinear ? r.text : '', fg, bg, logo: hasLogo ? { ...logo, share, round } : null };
+  const c = toCanvas(model, Math.max(2, Math.min(12, Math.floor(900 / layout(model).w)))); c.setAttribute('role', 'img'); c.setAttribute('aria-label', `${formatName(fmt)} preview`);
+  $('preview').replaceChildren(c, ...(r.note ? [el('p', 'small', r.note)] : [])); $('output').hidden = false; printAdvice();
+  $('verdict').hidden = false; verdict('busy', 'Checking that it scans…'); await check(mine);
+}
+const tooMuch = (fmt, e) => (/too long|too many|too large|capacity|exceed|fit/i.test(e || '') ? `That is too much for ${formatName(fmt)}. Shorten it${fmt === 'QRCode' ? '' : ', or use a QR code'}.` : fmt === 'MicroQRCode' || fmt === 'RMQRCode' ? `${formatName(fmt)} cannot hold that. Use a QR code instead.` : `This could not be made into a ${formatName(fmt)} code. ${e || ''}`);
+// A linear code needs one row of bars; the maker may draw taller end bars and a frame, so take a row from the middle.
+function trim(g, isLinear) {
+  if (!isLinear) return { w: g.w, h: g.h, dark: (x, y) => g.data[y * g.w + x] < 128 };
+  const y = Math.floor(g.h * 0.4) * g.w; let a = 0, b = g.w; while (a < b && g.data[y + a] >= 128) a++; while (b > a && g.data[y + b - 1] >= 128) b--;
+  return { w: b - a, h: 1, dark: (x) => g.data[y + a + x] < 128 };
+}
+
+// ---------------------------------------------------------------- will it scan?
+// The finished picture is read back by the scanner, as it is and the ways real life spoils it.
+const TESTS = [['plain', (m) => toCanvas(m, 6)], ['small', (m) => spoil(toCanvas(m, 6), 2.3 / 6, 0.5)], ['blurred', (m) => spoil(toCanvas(m, 6), 4 / 6, 2.1)], ['dim', (m) => spoil(toCanvas(m, 6), 4 / 6, 0.8, true)], ['tilted', (m) => spoil(toCanvas(m, 6), 4 / 6, 0.6, false, 0.2)]];
+function spoil(src, scale, blur, dim, tilt = 0) {
+  const c = document.createElement('canvas'), pad = 20, w = src.width * scale, h = src.height * scale, over = tilt ? Math.ceil((w + h) * 0.12) : 0; c.width = Math.ceil(w + 2 * (pad + over)); c.height = Math.ceil(h + 2 * (pad + over)); const g = c.getContext('2d');
+  g.fillStyle = model.bg; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; if ('filter' in g) g.filter = `blur(${blur}px)`; g.translate(c.width / 2, c.height / 2); g.rotate(tilt); g.drawImage(src, -w / 2, -h / 2, w, h);
+  if (dim) { g.setTransform(1, 0, 0, 1, 0, 0); if ('filter' in g) g.filter = 'none'; const d = g.getImageData(0, 0, c.width, c.height); let z = 7; for (let i = 0; i < d.data.length; i += 4) { z = (z * 1103515245 + 12345) & 0x7fffffff; const n = ((z >> 12) % 17) - 8; for (let k = 0; k < 3; k++) d.data[i + k] = d.data[i + k] * 0.42 + 55 + n; } g.putImageData(d, 0, 0); }
+  return c;
+}
+const digits = (s) => s.replace(/\D/g, '');
+function same(c) {
+  if (c.text === made.text) return true;
+  if (made.format === 'UPCA') return digits(c.text) === '0' + made.text; if (made.format === 'UPCE') return c.format === 'UPCE';
+  return c.text.replace(/\r\n/g, '\n') === made.text.replace(/\r\n/g, '\n');
+}
+async function check(mine) {
+  const failed = []; let unused = 1;
+  for (const [name, spoiled] of TESTS) {
+    const bitmap = await createImageBitmap(spoiled(model)); let codes = []; try { codes = (await ask({ type: 'check', bitmap }, [bitmap])).codes; } catch { /* counts as unread */ }
+    if (mine !== turn) return; const hit = codes.find(same); if (!hit) failed.push(name); else if (name === 'plain' && hit.unused !== undefined) unused = hit.unused;
+    if (name === 'plain' && !hit) break;
+  }
+  const why = [], k = contrast(fg, bg), light = brightness(fg) > brightness(bg);
+  if (failed.includes('plain')) { verdict('bad', 'Won’t scan', [k < 3 ? 'The two colours are too alike. Make the code darker or the background lighter.' : model.logo ? 'The logo covers too much. Make it smaller, or choose stronger error correction.' : 'Use darker bars on a lighter background.']); return; }
+  if (light) why.push('Light on dark: many scanners cannot read this. Swap the colours.'); else if (k < 4.5) why.push('The colours are close together, so it may fail in poor light.');
+  if (model.logo && unused < 0.35) why.push('The logo uses up most of the error correction, so a scratch or dirt could stop it scanning. Make it smaller.');
+  const n = { small: 'when small', blurred: 'when blurred', dim: 'in poor light', tilted: 'at an angle' }, f2 = failed.map((x) => n[x]); if (f2.length) why.push(`It did not scan ${f2.length > 1 ? f2.slice(0, -1).join(', ') + ' or ' + f2.at(-1) : f2[0]}. Print it larger${model.logo ? ', or make the logo smaller' : ''}.`);
+  verdict(why.length ? 'risky' : 'good', why.length ? 'Risky' : 'Reliable', why.length ? why : ['It scanned as it is, and when small, blurred, dim and tilted.']);
+}
+function verdict(look, title, lines = []) { const v = $('verdict'); v.className = 'verdict ' + look; v.replaceChildren(el('strong', '', title), ...lines.map((l) => el('span', '', l))); v.dataset.result = title; }
+const cellMm = () => (model.linear ? 0.33 : 0.4);
+function printAdvice() {
+  const l = layout(model), w = Math.ceil(l.w * cellMm()), h = Math.ceil(l.h * cellMm()), lv = made.level && (LEVELS[made.format] || []).find((x) => x[0] === made.level);
+  $('printSize').textContent = `Print it at least ${w} × ${h} mm, including the blank edge.${model.linear ? '' : ` To scan from 1 metre away, make it about ${Math.max(100, w)} mm wide.`}${level === 'auto' && lv ? ` Error correction chosen: ${lv[1].toLowerCase()}.` : ''}`;
+}
+
+// ---------------------------------------------------------------- saving
+const fileName = (ext) => { const i = made.text.replace(/^(https?:\/\/(www\.)?|WIFI:|mailto:|tel:|geo:|SMSTO:)/i, ''); const t = kind === 'wifi' ? f().ssid : kind === 'contact' ? [f().first, f().last, !f().first && !f().last && f().company].filter(Boolean).join(' ') : kind === 'event' ? f().title : i; return `${kind === 'barcode' ? 'barcode' : 'code'}-${(t || '').normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'barquill'}.${ext}`; };
+function png() { const l = layout(model), c = toCanvas(model, Math.max(1, Math.round(size / l.w))); return new Promise((r) => { c.toBlob(r, 'image/png'); }); }
+const remember = () => { if (app.saving()) app.history.add({ text: made.text, format: made.format, source: 'Created' }); };
+async function savePng() { if (!model) return; const b = await png(); if (await saveFile(fileName('png'), 'image/png', new Uint8Array(await b.arrayBuffer()))) remember(); }
+async function saveSvg() { if (!model) return; if (await saveFile(fileName('svg'), 'image/svg+xml', toSvg(model, cellMm()))) remember(); }
+async function copyPicture() { if (!model) return; try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': png() })]); toast('Picture copied'); remember(); } catch { toast('Could not copy the picture. Save it instead.'); } }
+async function sharePicture() { if (!model) return; await shareImage(fileName('png'), await png()); remember(); }
+
+async function addLogo(file) {
+  try {
+    const url = URL.createObjectURL(file), image = new Image(); await new Promise((ok, no) => { image.onload = ok; image.onerror = no; image.src = url; });
+    const w = image.naturalWidth || 300, h = image.naturalHeight || 300, k = Math.min(1, 512 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); c.getContext('2d').drawImage(image, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    logo = { image: c, data: c.toDataURL('image/png') }; options(); change();
+  } catch { toast('That picture could not be opened. Try a PNG or JPG.'); }
+}
+// From History: the same content again, in the same kind of code where it can be made.
+export function fill(x) {
+  const line = LINEAR.find((l) => l[0] === x.format), sq = SQUARE.find((l) => l[0] === x.format); kind = line ? 'barcode' : 'text';
+  if (line) { const long = x.format === 'UPCE' && x.text.length > 8; linear = long ? 'UPCA' : x.format; values.barcode = { value: long ? x.text.slice(-12) : x.text }; } // a scanned UPC-E comes as the UPC-A it stands for else { square = sq ? x.format : 'QRCode'; values.text = { text: x.text }; }
+  form(); make();
+}
+export function enter() { if (!$('kinds').children.length) form(); change(); }
+export function setUp(shared) {
+  app = shared;
+  $('format').onchange = () => { if (kind === 'barcode') linear = $('format').value; else square = $('format').value; options(); change(); };
+  $('level').onchange = () => { level = $('level').value; change(); }; $('fg').oninput = () => { fg = $('fg').value; change(); }; $('bg').oninput = () => { bg = $('bg').value; change(); };
+  $('colourReset').onclick = () => { fg = '#000000'; bg = '#ffffff'; options(); change(); };
+  $('logoAdd').onclick = () => $('logoFile').click(); $('logoFile').onchange = () => { const x = $('logoFile').files[0]; $('logoFile').value = ''; if (x) addLogo(x); }; $('logoRemove').onclick = () => { logo = null; options(); change(); };
+  $('logoSize').oninput = () => { share = $('logoSize').value / 100; change(); }; $('logoRound').onchange = () => { round = $('logoRound').checked; change(); }; $('size').onchange = () => { size = Number($('size').value); };
+  $('savePng').onclick = savePng; $('saveSvg').onclick = saveSvg; $('copyPng').onclick = copyPicture; $('copyPng').hidden = !!host || !window.ClipboardItem; $('sharePng').onclick = sharePicture; $('sharePng').hidden = !canShare;
+}

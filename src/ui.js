@@ -1,0 +1,55 @@
+// Small shared pieces: elements, icons, messages, and what the phone or computer does for the page.
+export const $ = (id) => document.getElementById(id);
+export const host = window.BarquillAndroid;             // Android shell
+export const desk = window.__TAURI__ && window.__TAURI__.core; // Windows shell
+export const native = !!(host && host.cameraState);     // the Android shell runs the camera behind the page
+export const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+export const icon = (name) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', '#i-' + name); s.append(u); return s; };
+export const button = (text, run, cls = 'btn', ic) => { const b = el('button', cls); b.type = 'button'; if (ic) b.append(icon(ic)); if (text) b.append(el('span', '', text)); b.onclick = run; return b; };
+export const load = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+export const save = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
+
+let toastTimer;
+export function toast(text, action, run) {
+  const t = $('toast'); t.replaceChildren(el('span', '', text)); if (action) t.append(button(action, () => { t.hidden = true; run(); }, 'link'));
+  t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, action ? 7000 : 2400);
+}
+// Short tick for buttons, a stronger one for a scanned code. The phone's own touch-feedback setting still applies.
+export const buzz = (kind) => { if (host) host.haptic(kind); else if (navigator.vibrate) navigator.vibrate(kind === 'scan' ? 40 : 10); };
+
+export async function copy(text) {
+  try { if (host) host.copy(text); else await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast('Could not copy. Select the text and copy it yourself.'); }
+}
+const base64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s); };
+const bytesOf = (data) => (typeof data === 'string' ? new TextEncoder().encode(data) : data);
+export async function saveFile(name, type, data) {
+  const bytes = bytesOf(data);
+  if (host) { host.saveFile(base64(bytes), name, type); return true; }
+  if (desk) {
+    try { const done = await desk.invoke('save_file', bytes, { headers: { 'x-file-name': encodeURIComponent(name) } }); if (done) toast(`Saved as ${done}`); return !!done; } catch (e) { toast('Could not save: ' + e); return false; }
+  }
+  const a = el('a'); a.href = URL.createObjectURL(new Blob([bytes], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); toast('Saved to your downloads'); return true;
+}
+export const canShare = !!host || (!desk && !!navigator.share);
+export function shareText(text) { if (host) host.shareText(text); else navigator.share({ text }).catch(() => {}); }
+export async function shareImage(name, blob) {
+  if (host) { host.shareFile(base64(new Uint8Array(await blob.arrayBuffer())), name, blob.type); return; }
+  const files = [new File([blob], name, { type: blob.type })];
+  if (navigator.canShare && navigator.canShare({ files })) navigator.share({ files }).catch(() => {}); else toast('Sharing pictures is not possible here. Save it instead.');
+}
+
+// Hands over to another app, which always shows its own screen first; nothing is sent, dialled or saved from here.
+export function act(a, text) {
+  if (host && host.act) { host.act(JSON.stringify(a)); return; }
+  const e = encodeURIComponent, go = (url) => { if (desk) { desk.invoke('open_url', { url }).catch((x) => toast(String(x))); return; } const l = el('a'); l.href = url; l.target = '_blank'; l.rel = 'noopener noreferrer'; l.click(); };
+  if (a.type === 'open') go(a.url);
+  else if (a.type === 'email') go(`mailto:${e(a.to || '').replace(/%40/g, '@')}?subject=${e(a.subject || '')}&body=${e(a.body || '')}`);
+  else if (a.type === 'phone') go('tel:' + a.number.replace(/[^\d+*#,;]/g, ''));
+  else if (a.type === 'sms') go(`sms:${a.number.replace(/[^\d+]/g, '')}?body=${e(a.body || '')}`);
+  else if (a.type === 'place') go(`https://www.openstreetmap.org/?mlat=${a.lat}&mlon=${a.lon}#map=17/${a.lat}/${a.lon}`);
+  else if (a.type === 'contact') saveFile('contact.vcf', 'text/vcard', /^begin:vcard/i.test(text.trim()) ? text : ['BEGIN:VCARD', 'VERSION:3.0', `N:${a.name || ''};;;;`, `FN:${a.name || a.company || ''}`, ...a.phones.map((p) => 'TEL:' + p), ...a.emails.map((m) => 'EMAIL:' + m), 'END:VCARD', ''].join('\r\n'));
+  else if (a.type === 'event') saveFile('event.ics', 'text/calendar', /^begin:vcalendar/i.test(text.trim()) ? text : `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Barquill//EN\r\n${text.trim()}\r\nEND:VCALENDAR\r\n`);
+}
+// What the main button says where there is no phone to hand over to.
+export const actLabel = (a) => (host ? a.label : { contact: 'Save contact file', event: 'Save calendar file' }[a.type] || a.label);
+export const canAct = (a) => !!a && (host || a.type !== 'wifi');

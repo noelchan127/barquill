@@ -1,0 +1,93 @@
+// Turns the Create form into the text inside a code, and checks barcode values. Each function returns { text } or { error }.
+const esc = (s) => s.replace(/([\\;,:"])/g, '\\$1');           // Wi-Fi
+const line = (s) => s.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1'); // vCard and calendar
+const t = (f, k) => (f[k] || '').trim();
+const need = (text) => ({ error: text });
+const number = (s) => s.replace(/[^\d+*#]/g, '');
+const stamp = (ms) => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, '');
+
+export const BUILD = {
+  link(f) {
+    let u = t(f, 'url'); if (!u) return need('');
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u;
+    try { const x = new URL(u); if (/^https?:$/.test(x.protocol) && !/^localhost$|\./.test(x.hostname)) return need('That link looks incomplete. Check the website name.'); } catch { return need('That is not a working link. Check for spaces or missing parts.'); }
+    return { text: u };
+  },
+  text(f) { return f.text ? { text: f.text } : need(''); },
+  wifi(f) {
+    const s = f.ssid || ''; if (!s) return need('');
+    const open = f.security === 'nopass', p = f.password || '';
+    if (!open && !p) return need('Enter the Wi-Fi password, or choose “None” for an open network.');
+    if (!open && f.security !== 'WEP' && (p.length < 8 || p.length > 63)) return need('Wi-Fi passwords have 8 to 63 characters.');
+    return { text: `WIFI:T:${f.security || 'WPA'};S:${esc(s)};${open ? '' : `P:${esc(p)};`}${f.hidden ? 'H:true;' : ''};` };
+  },
+  contact(f) {
+    const first = t(f, 'first'), last = t(f, 'last'), full = [first, last].filter(Boolean).join(' ') || t(f, 'company');
+    if (!full) return need(''); const rows = ['BEGIN:VCARD', 'VERSION:3.0', `N:${line(last)};${line(first)};;;`, `FN:${line(full)}`];
+    const put = (name, k) => { if (t(f, k)) rows.push(`${name}:${line(t(f, k))}`); };
+    put('ORG', 'company'); put('TITLE', 'job'); put('TEL;TYPE=CELL', 'phone'); put('TEL;TYPE=WORK', 'phone2'); put('EMAIL', 'email'); put('URL', 'site');
+    if (t(f, 'address')) rows.push(`ADR:;;${line(t(f, 'address'))};;;;`);
+    put('NOTE', 'note');
+    return { text: [...rows, 'END:VCARD'].join('\r\n') };
+  },
+  email(f) {
+    const to = t(f, 'to'); if (!to) return need(''); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return need('That email address is incomplete.');
+    const q = [['subject', t(f, 'subject')], ['body', t(f, 'body')]].filter((x) => x[1]).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+    return { text: `mailto:${to}${q ? '?' + q : ''}` };
+  },
+  phone(f) { const n = number(t(f, 'number')); return n ? { text: 'tel:' + n } : need(''); },
+  sms(f) { const n = number(t(f, 'number')); return n ? { text: `SMSTO:${n}:${t(f, 'body')}` } : need(''); },
+  event(f) {
+    if (!t(f, 'title') || !f.start) return need('');
+    const rows = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', `SUMMARY:${line(t(f, 'title'))}`], end = f.end || f.start;
+    if (f.allDay) {
+      const d = (s, more) => { const x = new Date(s.slice(0, 10) + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + more); return x.toISOString().slice(0, 10).replace(/-/g, ''); };
+      if (end.slice(0, 10) < f.start.slice(0, 10)) return need('The event ends before it starts.');
+      rows.push(`DTSTART;VALUE=DATE:${d(f.start, 0)}`, `DTEND;VALUE=DATE:${d(end, 1)}`);
+    } else {
+      const a = new Date(f.start).getTime(), b = f.end ? new Date(f.end).getTime() : a + 3600000;
+      if (Number.isNaN(a) || Number.isNaN(b)) return need('Check the date and time.');
+      if (b < a) return need('The event ends before it starts.');
+      rows.push(`DTSTART:${stamp(a)}`, `DTEND:${stamp(b)}`);
+    }
+    if (t(f, 'place')) rows.push(`LOCATION:${line(t(f, 'place'))}`); if (t(f, 'details')) rows.push(`DESCRIPTION:${line(t(f, 'details'))}`);
+    return { text: [...rows, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n') };
+  },
+  place(f) {
+    const both = t(f, 'lat').match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/), lat = both ? both[1] : t(f, 'lat'), lon = both ? both[2] : t(f, 'lon');
+    if (!lat || !lon) return need(''); if (!/^-?\d+(\.\d+)?$/.test(lat) || !/^-?\d+(\.\d+)?$/.test(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return need('Latitude goes from -90 to 90 and longitude from -180 to 180.');
+    return { text: `geo:${lat},${lon}${t(f, 'name') ? '?q=' + encodeURIComponent(t(f, 'name')) : ''}` };
+  },
+};
+
+// ---------------------------------------------------------------- barcodes
+export const checkDigit = (digits) => (10 - ([...digits].reverse().reduce((s, d, i) => s + d * (i % 2 ? 1 : 3), 0) % 10)) % 10;
+function retail(name, length) {
+  return (raw) => {
+    const v = raw.replace(/[\s-]/g, ''); if (!v) return need('');
+    if (!/^\d+$/.test(v)) return need(`${name} holds digits only.`);
+    if (v.length === length - 1) return { text: v + checkDigit(v), note: `Check digit ${checkDigit(v)} added.` };
+    if (v.length !== length) return need(`${name} needs ${length - 1} or ${length} digits. This has ${v.length}.`);
+    const c = checkDigit(v.slice(0, -1)); return c === Number(v.at(-1)) ? { text: v } : need(`The last digit should be ${c}. Check the number for a typing mistake.`);
+  };
+}
+export function widenUpcE(v) { // UPC-E (8 digits) to the UPC-A it stands for
+  const d = v.slice(1, 7), e = d[5];
+  return v[0] + (e < '3' ? d.slice(0, 2) + e + '0000' + d.slice(2, 5) : e === '3' ? d.slice(0, 3) + '00000' + d.slice(3, 5) : e === '4' ? d.slice(0, 4) + '00000' + d[4] : d.slice(0, 5) + '0000' + e);
+}
+const ascii = (name, ok, hint) => (raw) => (!raw ? need('') : ok.test(raw) ? { text: raw } : need(`${name} holds ${hint}.`));
+export const VALUES = {
+  EAN13: retail('EAN-13', 13), EAN8: retail('EAN-8', 8), UPCA: retail('UPC-A', 12), ITF14: retail('ITF-14', 14),
+  UPCE(raw) {
+    let v = raw.replace(/[\s-]/g, ''); if (!v) return need(''); if (!/^\d+$/.test(v)) return need('UPC-E holds digits only.');
+    if (v.length === 6) v = '0' + v; if (v.length !== 7 && v.length !== 8) return need(`UPC-E needs 6 to 8 digits. This has ${v.length}.`);
+    if (v[0] > '1') return need('An 8-digit UPC-E starts with 0 or 1.');
+    const c = String(checkDigit(widenUpcE(v))); if (v.length === 8 && v[7] !== c) return need(`The last digit should be ${c}. Check the number for a typing mistake.`);
+    return { text: v.slice(0, 7) + c, note: v.length === 7 ? `Check digit ${c} added.` : '' };
+  },
+  Code128: ascii('Code 128', /^[\x00-\x7f]{1,80}$/, 'up to 80 plain letters, digits and signs, without accents or other scripts'),
+  Code39: ascii('Code 39', /^[0-9A-Z. $/+%-]{1,50}$/, 'capital letters, digits and - . $ / + % or spaces, up to 50'),
+  Code93: ascii('Code 93', /^[0-9A-Z. $/+%-]{1,60}$/, 'capital letters, digits and - . $ / + % or spaces, up to 60'),
+  Codabar(raw) { const v = raw.toUpperCase().trim(); if (!v) return need(''); const full = /^[A-D].+[A-D]$/.test(v) ? v : `A${v}B`; return /^[A-D][0-9$:/.+-]{1,50}[A-D]$/.test(full) ? { text: full, note: full !== v ? 'Start and stop letters A and B added.' : '' } : need('Codabar holds digits and - $ : / . + only.'); },
+  ITF(raw) { const v = raw.replace(/\s/g, ''); if (!v) return need(''); if (!/^\d{2,60}$/.test(v)) return need('ITF holds 2 to 60 digits.'); return v.length % 2 ? need('ITF needs an even number of digits. Add a 0 at the front.') : { text: v }; },
+};
