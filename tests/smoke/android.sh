@@ -22,7 +22,10 @@ tap 'Create' || fail "No Create button"; seen 'Web address' || { log; fail "The 
 grep -q 'Camera on' results/ui.xml && fail "The camera is still on behind the Create screen"
 field=$(grep -o 'class="android.widget.EditText"[^>]*bounds="[^"]*"' results/ui.xml | head -1 | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | tr -c '0-9\n' ' '); set -- $field
 [ -n "$4" ] || { log; fail "No box to type in"; }
-adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 2; adb shell input text 'example.com'; sleep 1
+for try in 1 2 3; do # a slow emulator can miss the tap
+  adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep $((try * 2)); adb shell input text 'example.com'; sleep 2; dump
+  grep -q 'Fill in the form' results/ui.xml || break
+done
 adb shell dumpsys input_method | grep -q 'mInputShown=true' && adb shell input keyevent 4 || true # closes the keyboard, if one is shown
 read -r W H < <(adb shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*' | tr x ' ')
 adb shell input swipe $((W / 2)) $((H * 7 / 10)) $((W / 2)) $((H * 3 / 10)) 400 # the result is below the form
