@@ -107,7 +107,7 @@ jobs:
       - working-directory: desktop
         run: |
           npm ci
-          cargo test --release
+          rustc --edition 2021 --test src/links.rs -o links-test && ./links-test
           npx tauri build --bundles nsis
       - run: |
           mkdir -p out

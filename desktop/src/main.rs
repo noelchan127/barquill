@@ -5,6 +5,8 @@
 // own: saving with a Save dialog, a title bar that follows the theme, and opening scanned links in their usual app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod links;
+
 use std::path::Path;
 
 use tauri::ipc::{InvokeBody, Request};
@@ -60,21 +62,10 @@ fn set_theme(window: WebviewWindow, dark: Option<bool>) {
     let _ = window.set_theme(dark.map(|d| if d { tauri::Theme::Dark } else { tauri::Theme::Light }));
 }
 
-/// Opens a scanned link, address or number in its usual app, after a click. Nothing else can be opened: a code could
-/// otherwise start a program or a file.
-fn may_open(url: &str) -> bool {
-    let scheme = url.split(':').next().unwrap_or("").to_ascii_lowercase();
-    let web = url.get(..scheme.len() + 3).is_some_and(|s| s.ends_with("://"));
-    match scheme.as_str() {
-        "http" | "https" => web,
-        "mailto" | "tel" | "sms" => true,
-        _ => false,
-    }
-}
-
+/// Opens a scanned link in its usual app, after a click.
 #[tauri::command]
 fn open_url(app: AppHandle, url: String) -> Result<(), String> {
-    if !may_open(&url) {
+    if !links::may_open(&url) {
         return Err("Barquill does not open this kind of link.".into());
     }
     app.opener().open_url(url, None::<&str>).map_err(|_| "No app on this computer can open that.".into())
@@ -107,17 +98,4 @@ fn main() {
         .invoke_handler(tauri::generate_handler![save_file, set_theme, open_url])
         .run(tauri::generate_context!())
         .expect("error while running Barquill");
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn only_safe_links() {
-        for ok in ["https://example.com", "HTTP://example.com/a", "mailto:a@example.com", "tel:+61491570156", "sms:0491570156?body=hi"] {
-            assert!(super::may_open(ok), "{ok}");
-        }
-        for bad in ["file:///C:/Windows/System32/calc.exe", "C:\\Windows\\calc.exe", "ms-settings:", "javascript:alert(1)", "http:\\\\x", "https", "", "é://x"] {
-            assert!(!super::may_open(bad), "{bad}");
-        }
-    }
 }
