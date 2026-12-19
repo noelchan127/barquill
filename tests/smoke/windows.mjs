@@ -1,6 +1,6 @@
 // Smoke test for the Windows app: scans a picture, makes a code, checks links, and that the history survives a restart.
-// Usage: node windows.mjs <exe> <test sheet.png> <out folder> <label>. WebView2's own
-// environment variable switches on its debugging port, so the app needs no test-only code and is tested exactly as it ships.
+// Usage: node windows.mjs <exe> <test sheet.png> <out folder> <label>: in full, on a copy built with WebView2's debugging port open.
+//        node windows.mjs <exe> starts <out folder> <label>: the app as it ships: opens its window and has no such port.
 import { chromium } from 'playwright-core';
 import { spawn, execSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -13,7 +13,7 @@ const check = (ok, text) => { console.log(`${ok ? '::notice::ok' : '::error::FAI
 const running = () => { try { return execSync(`tasklist /FI "IMAGENAME eq ${name}" /FO CSV /NH`).toString().includes(name); } catch { return false; } };
 async function stop() { for (let i = 0; i < 40 && running(); i++) { try { execSync(`taskkill /F /T /IM "${name}"`, { stdio: 'ignore' }); } catch { /* gone */ } await wait(500); } }
 async function start() {
-  const began = Date.now(); spawn(exe, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` }, detached: true, stdio: 'ignore' }).unref();
+  const began = Date.now(); spawn(exe, [], { detached: true, stdio: 'ignore' }).unref();
   for (let i = 0; i < 120; i++) {
     try {
       const browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`), page = browser.contexts().flatMap((c) => c.pages()).find((p) => /tauri\.localhost/.test(p.url()));
@@ -27,6 +27,12 @@ async function start() {
     await wait(500);
   }
   throw new Error('could not connect to the app; running: ' + running());
+}
+if (sheet === 'starts') {
+  await stop(); spawn(exe, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`, BARQUILL_TEST_DEVTOOLS_PORT: String(PORT) }, detached: true, stdio: 'ignore' }).unref();
+  let title = ''; for (let i = 0; i < 60 && !/Barquill/.test(title); i++) { await wait(500); try { title = execSync(`powershell -NoProfile -Command "(Get-Process -Name '${path.basename(exe, '.exe')}' -ErrorAction SilentlyContinue).MainWindowTitle"`).toString().trim(); } catch { /* not yet */ } }
+  check(/Barquill/.test(title), `window opens: ${title}`); await wait(8000); const open = await fetch(`http://127.0.0.1:${PORT}/json/version`).then(() => true, () => false);
+  check(running() && !open, 'keeps running, no debugging port'); await stop(); process.exit(failed ? 1 : 0);
 }
 try {
   await stop(); let page = await start(); await page.screenshot({ path: `${out}/${label}-start.png` });

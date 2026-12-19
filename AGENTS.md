@@ -47,7 +47,7 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri), Android
 - Make the repo public, then: Dependabot alerts and security updates, secret scanning with push protection, private vulnerability reporting, a ruleset protecting `main`, topics.
 
 ## Gotchas
-- The Windows app has no test-only code: the smoke test switches on WebView2's debugging port with WebView2's own environment variable.
+- The Windows app has no test-only code: `build.yml` builds a second copy with WebView2's debugging port open (window setting `additionalBrowserArgs`) for the smoke test, and checks that the shipped one starts and has no such port.
 - `saveFile()` resolves once saving is done; on Android `window.__saved` reports it, so a cancelled save is not added to the history.
 - `refill()` in `create-view.js` reopens a saved code in its own form only if that gives the same content back; contacts and events must match exactly.
 - If the engine fails with a `WebAssembly.RuntimeError`, `brokeDown()` in `scan.js` starts a fresh worker.

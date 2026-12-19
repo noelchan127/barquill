@@ -44,12 +44,13 @@ grep -q -i 'package="[^"]*barquill[^"]*"[^>]*' results/ui.xml && grep -q -i -E '
 
 # The on-screen keyboard must push the page up, not cover it.
 bar() { grep -o 'text="Settings"[^>]*bounds="[^"]*"' results/ui.xml | tail -1 | grep -o '\]\[[0-9]*,[0-9]*\]' | tr -c '0-9\n' ' ' | awk '{print $2}'; }
-adb shell settings put secure show_ime_with_hard_keyboard 1; dump; low=$(bar)
+adb shell settings put secure show_ime_with_hard_keyboard 1
+for i in 1 2 3; do adb shell input swipe $((W / 2)) $((H * 3 / 10)) $((W / 2)) $((H * 8 / 10)) 300; done; sleep 2; dump; low=$(bar) # back to the top
 tap 'example.com' || true; for i in 1 2 3 4 5; do sleep 2; adb shell dumpsys input_method | grep -q 'mInputShown=true' && break; done; dump; high=$(bar); shot keyboard
 if adb shell dumpsys input_method | grep -q 'mInputShown=true'; then
   [ -n "$high" ] && [ "$high" -lt $((low - 80)) ] && echo "::notice::ok Android: the keyboard does not cover the page (bar moved from $low to $high)" || { log; fail "The keyboard covers the page: bar at $low, then $high"; }
   adb shell input keyevent 4; sleep 1
-else echo "::warning::Android: no on-screen keyboard came up, so nothing was checked"; fi
+else log; fail "No on-screen keyboard came up"; fi
 adb shell settings put secure show_ime_with_hard_keyboard 0; sleep 1
 adb shell input keyevent 4; seen 'Camera on, looking for codes' || { log; fail "Back did not return to the camera"; }
 echo "::notice::ok Android: Back returns to the camera"

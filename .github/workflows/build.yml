@@ -114,6 +114,14 @@ jobs:
           cp desktop/target/release/bundle/nsis/*-setup.exe "out/barquill-test-build-${{ github.run_number }}-windows-setup.exe"
           cp desktop/target/release/Barquill.exe "out/barquill-test-build-${{ github.run_number }}-windows-portable.exe"
           ls -la out
+      - name: A copy for the tests only, with WebView2's debugging port open
+        working-directory: desktop
+        run: |
+          node -e 'const c=JSON.parse(require("fs").readFileSync("tauri.conf.json"));c.app.windows[0].additionalBrowserArgs="--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9333";require("fs").writeFileSync("test.conf.json",JSON.stringify({app:{windows:c.app.windows}}))'
+          npx tauri build --no-bundle --config test.conf.json
+          mkdir -p ../test-copy && cp target/release/Barquill.exe ../test-copy/
+      - uses: actions/upload-artifact@v7
+        with: { name: windows-test-copy, path: test-copy/, retention-days: 1 }
       - uses: actions/upload-artifact@v7
         with: { name: 'barquill-test-build-${{ github.run_number }}-windows', path: out/*.exe, if-no-files-found: error }
 
@@ -128,19 +136,23 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/download-artifact@v8
         with: { name: 'barquill-test-build-${{ github.run_number }}-windows', path: win }
+      - uses: actions/download-artifact@v8
+        with: { name: windows-test-copy, path: test-copy }
       - run: npm install --no-save playwright-core@1
         working-directory: tests/smoke
-      - name: Portable app
-        run: node tests/smoke/windows.mjs "$(ls win/*-portable.exe)" tests/fixtures/test-sheet.png results portable
+      - name: Test copy, in full
+        run: node tests/smoke/windows.mjs test-copy/Barquill.exe tests/fixtures/test-sheet.png results app
+      - name: Portable app starts, with no debugging port
+        run: node tests/smoke/windows.mjs "$(ls win/*-portable.exe)" starts results portable
       - name: Install
         shell: pwsh
         run: |
           Start-Process -FilePath (Get-ChildItem win/*-setup.exe).FullName -ArgumentList '/S' -Wait
           if (-not (Test-Path "$env:LOCALAPPDATA/Barquill/Barquill.exe")) { throw 'not installed' }
           if (-not (Test-Path "$env:APPDATA/Microsoft/Windows/Start Menu/Programs/Barquill.lnk")) { throw 'no Start menu shortcut' }
-          Remove-Item -Recurse -Force "$env:LOCALAPPDATA/io.github.noelchan127.barquill" # the portable test's history
-      - name: Installed app
-        run: node tests/smoke/windows.mjs "$(cygpath -u "$LOCALAPPDATA")/Barquill/Barquill.exe" tests/fixtures/test-sheet.png results installed
+          Remove-Item -Recurse -Force "$env:LOCALAPPDATA/io.github.noelchan127.barquill"
+      - name: Installed app starts, with no debugging port
+        run: node tests/smoke/windows.mjs "$(cygpath -u "$LOCALAPPDATA")/Barquill/Barquill.exe" starts results installed
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: smoke-test-windows, path: results/ }

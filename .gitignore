@@ -9,3 +9,4 @@ android/app/src/main/assets/index.html
 *.keystore
 .DS_Store
 tests/ui/out/
+desktop/test.conf.json
