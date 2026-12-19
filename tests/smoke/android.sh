@@ -8,7 +8,7 @@ seen() { for i in $(seq 1 "${2:-20}"); do dump; grep -q "$1" results/ui.xml && r
 shot() { adb exec-out screencap -p > "results/$1.png"; }
 # Taps the middle of the first thing on screen with this text.
 tap() { local b; b=$(grep -o "\(text\|content-desc\)=\"$1\"[^>]*bounds=\"[^\"]*\"" results/ui.xml | head -1 | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | tr -c '0-9\n' ' '); set -- $b; [ -n "$4" ] && adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); }
-fail() { echo "::error::$1"; grep -o '\(text\|content-desc\)="[^"]\+"' results/ui.xml | head -40; grep -E 'FATAL EXCEPTION|AndroidRuntime|chromium.*(Uncaught|Error)' results/logcat.txt | head -30; shot failed; exit 1; }
+fail() { echo "::error::$1"; grep -o '\(text\|content-desc\)="[^"]\+"' results/ui.xml | head -40; grep -E 'FATAL EXCEPTION|AndroidRuntime|Permission Denial|SecurityException|chromium.*(Uncaught|Error)' results/logcat.txt | head -30; shot failed; exit 1; }
 log() { adb logcat -d > results/logcat.txt; }
 
 adb install -r "$APK"
@@ -34,8 +34,10 @@ echo "::notice::ok Android: Back returns to the camera"
 
 adb push tests/fixtures/everyday-sheet.png /sdcard/Pictures/sheet.png >/dev/null
 adb shell content call --uri content://media --method scan_file --arg /storage/emulated/0/Pictures/sheet.png >/dev/null; sleep 2
+# The share sheet grants access through the extra; "am" can only do it through the data address, so both are given.
 id=$(adb shell content query --uri content://media/external/images/media --projection _id | grep -o '_id=[0-9]*' | tail -1 | cut -d= -f2)
-adb shell am start -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM "content://media/external/images/media/$id" --grant-read-uri-permission -n $PKG/io.github.noelchan127.barquill.MainActivity
+echo "picture id: $id"
+adb shell am start -a android.intent.action.SEND -d "content://media/external/images/media/$id" -t image/png --eu android.intent.extra.STREAM "content://media/external/images/media/$id" --grant-read-uri-permission -n $PKG/io.github.noelchan127.barquill.MainActivity
 seen 'codes found' || { log; fail "A shared picture was not scanned"; }
 shot shared; echo "::notice::ok Android: picture shared from the gallery scanned ($(grep -o '[0-9]* codes found' results/ui.xml | head -1))"
 log; ! grep -q "FATAL EXCEPTION" results/logcat.txt || fail "The app crashed"

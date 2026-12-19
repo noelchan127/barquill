@@ -55,7 +55,7 @@ let over = 0; const drop = (on) => { $('dropHint').hidden = !on; };
 addEventListener('dragenter', (e) => { if ([...e.dataTransfer.types].includes('Files')) { over++; drop(true); } }); addEventListener('dragleave', () => { over = Math.max(0, over - 1); if (!over) drop(false); });
 addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); over = 0; drop(false); const p = pictures(e.dataTransfer.files); if (p.length) take(p); else if (e.dataTransfer.files.length) toast('That is not a picture. Try a JPG or PNG.'); });
 // Photos shared to the app from the phone's gallery
-window.__opened = async () => { const files = []; for (const u of JSON.parse(host.takeOpened())) { try { files.push(await (await fetch(u)).blob()); } catch { /* gone */ } } if (files.length) { go('scan'); await ready; await scan.scanPictures(files); } };
+window.__opened = async () => { const files = []; for (const u of JSON.parse(host.takeOpened())) { try { const r = await fetch(u); if (!r.ok) throw new Error(String(r.status)); files.push(await r.blob()); } catch (e) { scan.state.error = 'Shared picture: ' + (e.message || e); toast('The shared picture could not be opened. Save it to this phone first, then scan it as a photo.'); } } if (files.length) { go('scan'); await ready; await scan.scanPictures(files); } };
 
 // ---------------------------------------------------------------- start
 scan.setUp(app); historyView.setUp(app); create.setUp(app); theme();

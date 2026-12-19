@@ -97,6 +97,7 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   const frame = fs.readFileSync('tests/ui/out/frame.gray');
   await p.route('**/*', (r) => (r.request().url().includes('/camera/frame')
     ? r.fulfill({ body: frame, contentType: 'application/octet-stream', headers: { 'X-Width': '1920', 'X-Height': '1080', 'X-Rotation': '90' } })
+    : r.request().url().includes('/opened/') ? (r.request().url().endsWith('/0') ? r.fulfill({ path: 'tests/fixtures/everyday-sheet.png', contentType: 'image/png' }) : r.fulfill({ status: 404, body: '' }))
     : r.fulfill({ path: path.join(path.dirname(page), 'android/index.html'), contentType: 'text/html' })));
   await p.addInitScript(() => {
     const s = { state: 'running', error: '', info: 'imitation', firstPicture: 400, lens: '1×', lenses: ['0.6×', '1×', '3×', '5×'], torch: true, torchOn: false, zoom: 1, minZoom: 0.6, maxZoom: 10 };
@@ -126,6 +127,8 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   check(await back() === '1' && !(await p.evaluate(() => document.querySelector('#detail').open)), 'Back closes the details'); check(await back() === '1' && await p.evaluate(() => document.body.dataset.screen) === 'scan', 'Back returns to Scan');
   await p.waitForFunction(() => window.__barquill.state.running, null, { timeout: 5000 }).catch(() => {}); check(await p.evaluate(() => window.__barquill.state.running), 'Android camera comes back');
   await back(); check(await back() === '', 'Back leaves the app from Scan');
+  await p.evaluate(() => { window.give = ['/opened/0']; }); await p.evaluate(() => window.__opened()); check((await p.evaluate(() => window.__barquill.app.history.items.filter((i) => i.source === 'Photo').length)) >= 12, 'picture shared to the app is scanned');
+  await p.evaluate(() => { window.give = ['/opened/1']; }); const before = problems.length; await p.evaluate(() => window.__opened()); check((await p.textContent('#toast')).includes('could not be opened'), 'says so if a shared picture cannot be opened'); problems.length = before;
   await p.click('#to-settings'); await p.evaluate(() => { window.calls.length = 0; }); await p.click('#backup'); check(/barquill-backup-.*json,application\/json,true/.test(await p.evaluate(() => window.calls.join())), 'backup handed to Android to save');
   check(!problems.length, 'no page errors ' + problems.join(' | '));
   await browser.close();
