@@ -20,4 +20,6 @@ const parts = {
 const html = fs.readFileSync('src/index.html', 'utf8').replace(/__(CSP|VERSION|BUILD|WORKER|WASM|APP)__/g, (m) => parts[m]);
 fs.rmSync('dist', { recursive: true, force: true }); fs.mkdirSync('dist');
 fs.writeFileSync(`dist/barquill-v${VERSION}.html`, html);
+// The Android app fetches camera pictures from its own shell, so that copy may talk to its own (made-up) address.
+fs.mkdirSync('dist/android'); fs.writeFileSync('dist/android/index.html', html.replace("connect-src 'none'", "connect-src 'self'"));
 console.log(`dist/barquill-v${VERSION}.html ${(html.length / 1048576).toFixed(2)} MB`);

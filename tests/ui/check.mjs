@@ -75,7 +75,7 @@ const results = (p) => p.evaluate(() => window.__barquill.results.map((r) => ({ 
   await p.waitForSelector('#zoomWrap:not([hidden])', { timeout: 20000 });
   check(await label() === 'camera 0, facing back', 'camera: main back camera chosen');
   await p.click('#torch'); await p.waitForFunction(() => window.torch === true, null, { timeout: 5000 }).catch(() => {});
-  check(await p.evaluate(() => window.torch), 'torch: turns on'); check((await p.textContent('#torch')) === 'Torch on', 'torch: button shows it is on');
+  check(await p.evaluate(() => window.torch), 'torch: turns on'); check((await p.getAttribute('#torch', 'aria-pressed')) === 'true', 'torch: button shows it is on');
   await p.screenshot({ path: 'tests/ui/out/torch.png' });
   await p.click('#torch'); await p.waitForTimeout(100); check(!(await p.evaluate(() => window.torch)), 'torch: turns off');
   await p.selectOption('#cam', '2'); await p.waitForFunction(() => window.__barquill.track && window.__barquill.track.label.startsWith('camera 2')); await p.waitForTimeout(1300);
@@ -84,6 +84,35 @@ const results = (p) => p.evaluate(() => window.__barquill.results.map((r) => ({ 
   await p.evaluate(() => { window.buzzes.length = 0; }); await p.click('#clear'); await p.click('#report');
   check((await p.evaluate(() => window.buzzes.join())) === 'tap,tap', 'haptics: one tick per button');
   check((await p.evaluate(() => window.copied)).includes('Torch: true'), 'report mentions the torch');
+  await browser.close();
+}
+{ // 4. Android shell's camera, imitated: pictures in sensor orientation, lenses, torch, tap to focus
+  const browser = await chromium.launch({ executablePath: chrome });
+  const p = await browser.newPage({ viewport: { width: 412, height: 883 }, deviceScaleFactor: 2 });
+  const problems = []; p.on('pageerror', (e) => problems.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
+  const frame = fs.readFileSync('tests/ui/out/frame.gray');
+  await p.route('**/*', (r) => (r.request().url().includes('/camera/frame')
+    ? r.fulfill({ body: frame, contentType: 'application/octet-stream', headers: { 'X-Width': '1920', 'X-Height': '1080', 'X-Rotation': '90' } })
+    : r.fulfill({ path: path.join(path.dirname(page), 'android/index.html'), contentType: 'text/html' })));
+  await p.addInitScript(() => {
+    const s = { state: 'running', error: '', info: 'imitation', firstPicture: 400, lens: '1×', lenses: ['0.6×', '1×', '3×', '5×'], torch: true, torchOn: false, zoom: 1, minZoom: 0.6, maxZoom: 10 };
+    window.calls = []; const change = (o) => { Object.assign(s, o); window.__cameraChanged(); };
+    window.BarquillAndroid = { cameraState: () => JSON.stringify(s), startCamera() {}, sinceStart: () => 700, setCameraRect: (...a) => { window.rect = a; }, haptic() {}, setBarsDark() {}, device: () => 'imitation',
+      copy: (t) => { window.copied = t; }, torch: (on) => change({ torchOn: on }), lens: (l) => change({ lens: l, zoom: parseFloat(l) }), zoom: (z) => change({ zoom: z }), focus: (x, y) => window.calls.push([x, y]) };
+  });
+  await p.goto('https://appassets.androidplatform.net/assets/index.html');
+  await p.waitForFunction(() => window.__barquill.results.length >= 13, null, { timeout: 30000 }).catch(() => {});
+  const got = await results(p);
+  check(got.length >= 12 && got.every((g) => want.some((w) => w.text === g.text)), `Android camera: ${got.length} of ${want.length} read, nothing misread`);
+  check(got.some((g) => g.format === 'PDF417'), 'Android camera: PDF417 read');
+  await p.evaluate(() => { document.querySelector('#stage').style.background = `#ccc`; }); await p.screenshot({ path: 'tests/ui/out/native.png' });
+  await p.click('#lenses button:nth-child(3)'); check(await p.evaluate(() => document.querySelector('#lenses [aria-pressed=true]').textContent) === '3×', 'lens: 3× chosen and lit');
+  await p.evaluate(() => { const z = document.querySelector('#zoom'); z.value = 1; z.dispatchEvent(new Event('input')); z.dispatchEvent(new Event('change')); });
+  check(await p.evaluate(() => document.querySelector('#lenses [aria-pressed=true]').textContent) === '5×', 'zoom slider moves the lit lens');
+  await p.click('#torch'); check(await p.getAttribute('#torch', 'aria-pressed') === 'true', 'Android torch icon lights up');
+  await p.click('#stage', { position: { x: 200, y: 100 } }); check(await p.evaluate(() => window.calls.join()) === '400,200', 'tap to focus');
+  check((await p.evaluate(() => window.rect)).every((x) => Number.isInteger(x)), 'picture placed behind the page');
+  check(!problems.length, 'no page errors ' + problems.join(' | '));
   await browser.close();
 }
 process.exit(failed ? 1 : 0);

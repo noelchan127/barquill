@@ -2,15 +2,15 @@
  * Barquill — Android app shell.
  * Copyright (C) 2026 Noel Chan. GNU GPL v3 or later; see LICENSE.
  *
- * Shows the page (bundled in assets) in a WebView and gives it the camera, the photo picker, the clipboard and
+ * Shows the page (bundled in assets) in a WebView and puts the camera picture behind it, and gives it the photo picker, the clipboard and
  * system bars that match its theme. The app has no INTERNET permission.
  */
 package io.github.noelchan127.barquill;
 
 import android.Manifest;
 import android.content.ClipData;
+import android.content.res.Configuration;
 import android.content.ClipboardManager;
-import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -19,7 +19,6 @@ import android.view.HapticFeedbackConstants;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
-import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -32,7 +31,7 @@ import androidx.activity.ComponentActivity;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.core.content.ContextCompat;
+import androidx.camera.view.PreviewView;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -50,15 +49,11 @@ public class MainActivity extends ComponentActivity {
     private WebView web;
     private FrameLayout root;
     private ValueCallback<Uri[]> photoCallback;
-    private PermissionRequest cameraRequest;
+    private PreviewView picture;
+    private NativeCamera camera;
 
     private final ActivityResultLauncher<String> askCamera = registerForActivityResult(
-            new ActivityResultContracts.RequestPermission(), granted -> {
-                PermissionRequest r = cameraRequest;
-                cameraRequest = null;
-                if (r == null) return;
-                if (granted) r.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE}); else r.deny();
-            });
+            new ActivityResultContracts.RequestPermission(), granted -> { if (granted) camera.start(); else camera.denied(); });
 
     // Android's own photo picker: the app only ever sees the photos picked, so it needs no storage permission.
     private final ActivityResultLauncher<PickVisualMediaRequest> pickPhotos = registerForActivityResult(
@@ -74,6 +69,16 @@ public class MainActivity extends ComponentActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         root = new FrameLayout(this);
         web = new WebView(this);
+        // The picture sits behind the page, which leaves its camera area see-through. It starts before the page is
+        // loaded, in the place it had last time.
+        picture = new PreviewView(this);
+        picture.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
+        picture.setScaleType(PreviewView.ScaleType.FILL_CENTER);
+        String[] r = getPreferences(MODE_PRIVATE).getString("picture", "0,0,-1,-1").split(",");
+        root.addView(picture, place(Integer.parseInt(r[0]), Integer.parseInt(r[1]), Integer.parseInt(r[2]), Integer.parseInt(r[3])));
+        web.setBackgroundColor(Color.TRANSPARENT);
+        camera = new NativeCamera(this, picture, () -> web.evaluateJavascript("window.__cameraChanged && window.__cameraChanged()", null));
+        if (camera.allowed()) camera.start(); else askCamera.launch(Manifest.permission.CAMERA);
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
@@ -86,12 +91,12 @@ public class MainActivity extends ComponentActivity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
-        s.setMediaPlaybackRequiresUserGesture(false); // the camera picture starts by itself
         s.setSupportZoom(false);
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
 
         WebViewAssetLoader loader = new WebViewAssetLoader.Builder().setDomain(HOST)
-                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
+                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .addPathHandler("/camera/", path -> camera.serveFrame()).build();
         web.setWebViewClient(new WebViewClientCompat() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -109,28 +114,6 @@ public class MainActivity extends ComponentActivity {
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override
-            public void onPermissionRequest(PermissionRequest request) {
-                runOnUiThread(() -> {
-                    boolean onlyCamera = request.getResources().length == 1
-                            && PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(request.getResources()[0])
-                            && HOST.equals(request.getOrigin().getHost());
-                    if (!onlyCamera) { request.deny(); return; }
-                    if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                        request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-                    } else {
-                        if (cameraRequest != null) cameraRequest.deny();
-                        cameraRequest = request;
-                        askCamera.launch(Manifest.permission.CAMERA);
-                    }
-                });
-            }
-
-            @Override
-            public void onPermissionRequestCanceled(PermissionRequest request) {
-                if (request == cameraRequest) cameraRequest = null;
-            }
-
-            @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (photoCallback != null) photoCallback.onReceiveValue(null);
                 photoCallback = callback;
@@ -142,6 +125,15 @@ public class MainActivity extends ComponentActivity {
         web.loadUrl(START_URL);
     }
 
+    private static FrameLayout.LayoutParams place(int left, int top, int width, int height) {
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(width, height);
+        p.leftMargin = left; p.topMargin = top;
+        return p;
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); picture.post(camera::rotated); }
+
     @Override
     protected void onPause() { super.onPause(); web.onPause(); }
 
@@ -152,11 +144,44 @@ public class MainActivity extends ComponentActivity {
     protected void onDestroy() {
         root.removeView(web);
         web.destroy();
+        camera.close();
         super.onDestroy();
     }
 
     /** What the page can ask the app to do (window.BarquillAndroid). */
     private class Bridge {
+        @JavascriptInterface
+        public int sinceStart() { return (int) (android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()); }
+
+        @JavascriptInterface
+        public String cameraState() { return camera.state(); }
+
+        @JavascriptInterface
+        public void startCamera() {
+            runOnUiThread(() -> { if (camera.allowed()) camera.start(); else askCamera.launch(Manifest.permission.CAMERA); });
+        }
+
+        /** Where the page shows the camera picture, in screen pixels. */
+        @JavascriptInterface
+        public void setCameraRect(int left, int top, int width, int height) {
+            runOnUiThread(() -> {
+                picture.setLayoutParams(place(left, top, width, height));
+                getPreferences(MODE_PRIVATE).edit().putString("picture", left + "," + top + "," + width + "," + height).apply();
+            });
+        }
+
+        @JavascriptInterface
+        public void torch(boolean on) { runOnUiThread(() -> camera.torch(on)); }
+
+        @JavascriptInterface
+        public void zoom(float ratio) { runOnUiThread(() -> camera.zoom(ratio)); }
+
+        @JavascriptInterface
+        public void lens(String label) { runOnUiThread(() -> camera.chooseLens(label)); }
+
+        @JavascriptInterface
+        public void focus(float x, float y) { runOnUiThread(() -> camera.focus(x, y)); }
+
         @JavascriptInterface
         public void copy(String text) {
             runOnUiThread(() -> ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Barquill", text)));

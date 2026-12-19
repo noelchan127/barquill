@@ -1,6 +1,8 @@
 /* Barquill. Copyright (C) 2026 Noel Chan. GNU GPL v3 or later; see LICENSE. */
 const $ = (id) => document.getElementById(id);
 const host = window.BarquillAndroid;
+const native = !!(host && host.cameraState); // the Android shell runs the camera and shows its picture behind the page
+if (native) document.documentElement.classList.add('native');
 const video = $('video'), overlay = $('overlay');
 const state = { stream: null, track: null, caps: {}, running: false, error: '', results: [], live: [], ms: [], frames: 0, since: 0, pending: new Map() };
 window.__barquill = state; // for the automated checks
@@ -73,6 +75,8 @@ const openStream = (want) => navigator.mediaDevices.getUserMedia({ video: want, 
 async function openCamera(deviceId) {
   const want = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
   if (deviceId) return openStream({ ...want, deviceId: { exact: deviceId } });
+  const last = load('bq-camera-id'); // go straight to the camera that worked last time
+  if (last) { try { return await openStream({ ...want, deviceId: { exact: last } }); } catch (e) { if (e.name === 'NotAllowedError') throw e; } }
   // Camera names are only given once access is allowed, so the first start may have to open twice.
   const choose = (cams) => cams.find((c) => c.label && c.label === load('bq-camera')) || mainBackCamera(cams);
   let best = choose(await cameraList());
@@ -94,6 +98,7 @@ async function readCaps(track) {
   return caps;
 }
 async function startCamera(deviceId) {
+  if (native) { host.startCamera(); cameraChanged(); return; }
   const turn = ++starting;
   stopCamera(); message('Starting the camera…');
   try {
@@ -102,6 +107,7 @@ async function startCamera(deviceId) {
     if (turn !== starting || document.hidden) { stream.getTracks().forEach((t) => t.stop()); return; }
     state.stream = stream; state.track = stream.getVideoTracks()[0];
     video.srcObject = stream; await video.play();
+    save('bq-camera-id', state.track.getSettings().deviceId || '');
     state.caps = {}; setUpControls(); await listCameras();
     message(''); state.running = true; state.error = ''; state.ms = []; state.frames = 0; state.since = performance.now();
     loop(turn);
@@ -116,6 +122,50 @@ async function startCamera(deviceId) {
     message({ NotAllowedError: 'Camera access is off. Allow it to scan live, or scan a photo instead.', NotFoundError: 'No camera found. You can still scan a photo.', NotReadableError: 'The camera is being used by another app.' }[e.name] || 'The camera could not start.', true);
   }
 }
+// Native camera: the shell holds the truth; this shows it.
+let nativeLoop = false;
+function cameraChanged() {
+  const c = state.native = JSON.parse(host.cameraState());
+  state.error = c.error || state.error;
+  state.running = c.state === 'running';
+  message({ running: '', starting: 'Starting the camera…', denied: 'Camera access is off. Allow it to scan live, or scan a photo instead.' }[c.state] ?? 'The camera could not start.', c.state !== 'starting');
+  $('torch').hidden = !c.torch; $('torch').setAttribute('aria-pressed', String(!!c.torchOn));
+  if ((c.lenses || []).join() !== state.lensList) {
+    state.lensList = (c.lenses || []).join();
+    $('lenses').replaceChildren(...(c.lenses || []).map((name) => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = name; b.onclick = () => host.lens(name); return b; }));
+  }
+  // Light up the lens the zoom has reached, so it stays right while the slider moves.
+  const value = (b) => parseFloat(b.textContent), separate = c.lens && parseFloat(c.lens) < 1 && c.minZoom >= 0.95;
+  const buttons = [...$('lenses').children], reached = separate ? c.lens : (buttons.filter((b) => value(b) <= c.zoom + 0.05).pop() || {}).textContent;
+  buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.textContent === reached)));
+  $('lenses').hidden = buttons.length < 2;
+  const zoomable = c.maxZoom > c.minZoom;
+  $('zoomWrap').hidden = !zoomable;
+  if (zoomable) {
+    const most = Math.min(c.maxZoom, 10);
+    Object.assign($('zoom'), { min: 0, max: 1, step: 0.001 });
+    if (!state.sliding) $('zoom').value = Math.log(c.zoom / c.minZoom) / Math.log(most / c.minZoom);
+    $('zoomVal').textContent = Number(c.zoom).toFixed(1) + '×';
+  }
+  $('controls').hidden = !state.running;
+  if (state.running && state.engine && !nativeLoop) { nativeLoop = true; state.ms = []; state.frames = 0; state.since = performance.now(); loop(++starting); }
+}
+function placePicture() {
+  const r = $('stage').getBoundingClientRect(), k = devicePixelRatio;
+  if (r.width) host.setCameraRect(Math.round(r.left * k), Math.round(r.top * k), Math.round(r.width * k), Math.round(r.height * k));
+}
+if (native) {
+  window.__cameraChanged = cameraChanged;
+  new ResizeObserver(placePicture).observe($('stage'));
+  addEventListener('resize', placePicture);
+  $('stage').addEventListener('click', (e) => {
+    if (e.target.closest('#controls,#msg')) return;
+    const r = $('stage').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    host.focus(x * devicePixelRatio, y * devicePixelRatio);
+    const ring = document.createElement('i'); ring.className = 'ring'; ring.style.left = x + 'px'; ring.style.top = y + 'px';
+    $('stage').append(ring); setTimeout(() => ring.remove(), 700);
+  });
+}
 function setUpControls() {
   const c = state.caps;
   $('torch').hidden = !c.torch && !(state.cameraInfo || []).some((x) => isBack(x.label)); setTorchLook(false);
@@ -128,9 +178,10 @@ function setUpControls() {
   }
   $('controls').hidden = $('torch').hidden && !zoomable;
 }
-function setTorchLook(on) { $('torch').setAttribute('aria-pressed', String(on)); $('torch').textContent = on ? 'Torch on' : 'Torch off'; }
+function setTorchLook(on) { $('torch').setAttribute('aria-pressed', String(on)); }
 $('torch').onclick = async () => {
   const on = $('torch').getAttribute('aria-pressed') !== 'true';
+  if (native) { host.torch(on); return; }
   $('torch').disabled = true;
   try {
     // This camera has no torch: move to the main back camera, which does.
@@ -141,7 +192,12 @@ $('torch').onclick = async () => {
   $('torch').disabled = false;
 };
 let zoomBusy = false, zoomNext = null;
+$('zoom').onchange = () => { state.sliding = false; };
 $('zoom').oninput = async () => {
+  if (native) {
+    const c = state.native, z = c.minZoom * (Math.min(c.maxZoom, 10) / c.minZoom) ** Number($('zoom').value);
+    state.sliding = true; $('zoomVal').textContent = z.toFixed(1) + '×'; host.zoom(z); return;
+  }
   zoomNext = Number($('zoom').value); $('zoomVal').textContent = zoomNext.toFixed(1) + '×';
   if (zoomBusy) return;
   zoomBusy = true;
@@ -160,42 +216,61 @@ async function listCameras() {
 }
 $('cam').onchange = () => { const c = state.cameraInfo.find((x) => x.deviceId === $('cam').value); if (c) save('bq-camera', c.label); startCamera($('cam').value); };
 $('start').onclick = () => startCamera();
-document.addEventListener('visibilitychange', () => { if (document.hidden) { starting++; stopCamera(); } else if (state.engine) startCamera(); });
+document.addEventListener('visibilitychange', () => {
+  if (native) return; // the shell pauses and resumes it
+  if (document.hidden) { starting++; stopCamera(); } else if (state.engine) startCamera(); });
 
 // ---------------------------------------------------------------- live scanning
 // The part of the camera picture that is on screen (the video fills the area, so its edges are cut off).
 function visiblePart() {
-  const vw = video.videoWidth, vh = video.videoHeight, k = Math.max(video.clientWidth / vw, video.clientHeight / vh);
+  const [vw, vh] = state.size, k = Math.max(video.clientWidth / vw, video.clientHeight / vh);
   const w = Math.min(vw, video.clientWidth / k), h = Math.min(vh, video.clientHeight / k);
   return { x: (vw - w) / 2, y: (vh - h) / 2, w, h, k };
 }
 // A code counts only after two matching reads. A blurred picture can give a garbled result that still passes the
 // code's own checks (seen with PDF417), but it does not come out garbled the same way twice.
 const recent = new Map();
+// The newest picture: from the shell, or from the page's own camera. Null if there is nothing new.
+async function grab() {
+  if (!native) {
+    if (!video.videoWidth) return null;
+    state.size = [video.videoWidth, video.videoHeight];
+    const bitmap = await createImageBitmap(video);
+    return { bitmap, transfer: [bitmap] };
+  }
+  const r = await fetch('/camera/frame?' + state.frames + '-' + performance.now()), w = Number(r.headers.get('X-Width')), h = Number(r.headers.get('X-Height'));
+  const buffer = await r.arrayBuffer();
+  if (!w || buffer.byteLength < w * h) return null;
+  const rotation = Number(r.headers.get('X-Rotation'));
+  state.size = rotation % 180 === 90 ? [h, w] : [w, h];
+  return { bitmap: { data: new Uint8Array(buffer), w, h, rotation }, transfer: [buffer] };
+}
 const nextFrame = () => new Promise((r) => (video.requestVideoFrameCallback ? video.requestVideoFrameCallback(r) : requestAnimationFrame(r)));
 async function loop(turn) {
   let n = 0;
   while (state.running && turn === starting) {
-    if (!video.videoWidth) { await nextFrame(); continue; }
+    let picture = null;
+    try { picture = await grab(); } catch (e) { state.error = String(e.message || e); }
+    if (!picture) { await new Promise((r) => setTimeout(r, 60)); continue; }
     const part = visiblePart();
     // Every second frame looks only at the middle at full detail, which helps with small or distant codes.
     const zoomIn = n++ % 2 === 1;
     const crop = zoomIn ? { x: part.x + part.w / 4, y: part.y + part.h / 4, w: part.w / 2, h: part.h / 2 } : part;
     try {
-      const bitmap = await createImageBitmap(video);
-      const r = await ask({ type: 'live', bitmap, crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h } }, [bitmap]);
+      const r = await ask({ type: 'live', bitmap: picture.bitmap, crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h } }, picture.transfer);
       if (turn !== starting) return;
       state.frames++; state.ms.push(r.ms); if (state.ms.length > 60) state.ms.shift();
       if (r.codes.length || !zoomIn) draw(r.codes, part);
       r.codes.forEach((c) => confirmLive(c));
     } catch (e) { state.error = String(e.message || e); await new Promise((r) => setTimeout(r, 200)); }
     if (state.frames % 10 === 0) stats();
-    await Promise.race([nextFrame(), new Promise((r) => setTimeout(r, 500))]);
+    if (!native) await Promise.race([nextFrame(), new Promise((r) => setTimeout(r, 500))]);
   }
+  if (native) { nativeLoop = false; overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height); }
 }
 function confirmLive(c) {
   const key = c.format + '\n' + c.text, now = performance.now(), seen = recent.get(key);
-  recent.set(key, { at: now, count: seen && now - seen.at < 3000 ? seen.count + 1 : 1 });
+  recent.set(key, { at: now, count: seen && now - seen.at < 10000 ? seen.count + 1 : 1 });
   if (recent.get(key).count >= 2) add(c, 'Camera', seen && now - seen.at < 3000);
 }
 function draw(codes, part) {
@@ -227,15 +302,15 @@ function render() {
 }
 $('clear').onclick = () => { state.results = []; recent.clear(); state.since = performance.now(); state.frames = 0; state.ms = []; render(); stats(); };
 function numbers() {
-  const s = state.track ? state.track.getSettings() : {}, sorted = [...state.ms].sort((a, b) => a - b);
+  const s = native && state.size ? { width: state.size[0], height: state.size[1] } : state.track ? state.track.getSettings() : {}, sorted = [...state.ms].sort((a, b) => a - b);
   return { size: s.width ? `${s.width}×${s.height}` : 'no camera', typical: sorted.length ? Math.round(sorted[sorted.length >> 1]) : 0, rate: state.frames ? (state.frames / ((performance.now() - state.since) / 1000)).toFixed(1) : '0' };
 }
-function stats() { const n = numbers(); $('stats').textContent = state.running ? `Picture ${n.size} · ${n.rate} looks per second · ${n.typical} ms each` : ''; }
+function stats() { const n = numbers(); $('stats').textContent = state.running ? `Picture ${n.size} · ${n.rate} looks per second · ${n.typical} ms each${state.native ? ` · picture after ${(state.native.firstPicture / 1000).toFixed(1)} s` : ''}` : ''; }
 $('report').onclick = () => {
-  const n = numbers(), c = state.caps;
+  const n = numbers(), c = state.caps, v = state.native;
   copy(['Barquill camera test __V__ (build __B__)', `Device: ${host ? host.device() : navigator.userAgent}`, `Browser engine: ${(navigator.userAgent.match(/Chrome\/[\d.]+/) || [''])[0]}`,
-    `Camera: ${state.track ? state.track.label : 'none'} (${(state.cameras || []).length} listed: ${(state.cameras || []).join(' | ')})`,
-    `Picture: ${n.size}, ${n.rate} looks/s, ${n.typical} ms each`, `Torch: ${!!c.torch}, zoom: ${c.zoom ? `${c.zoom.min}-${c.zoom.max}` : 'no'}, focus: ${(c.focusMode || []).join('/') || 'not reported'}`,
+    ...(v ? [`Camera: ${v.state}; ${v.info}`, `Lenses: ${(v.lenses || []).join(' ')}; using ${v.lens} at ${Number(v.zoom || 0).toFixed(1)}×; torch: ${!!v.torch}`, `Startup: first picture ${v.firstPicture} ms, ready to read ${state.readyAfter} ms`] : [`Camera: ${state.track ? state.track.label : 'none'} (${(state.cameras || []).length} listed: ${(state.cameras || []).join(' | ')})`,
+    `Torch: ${!!c.torch}, zoom: ${c.zoom ? `${c.zoom.min}-${c.zoom.max}` : 'no'}, focus: ${(c.focusMode || []).join('/') || 'not reported'}`]), `Picture: ${n.size}, ${n.rate} looks/s, ${n.typical} ms each`,
     `Last error: ${state.error || 'none'}`, `Codes read: ${state.results.length}`,
     // Contents are left out on purpose: a report should be safe to share.
     ...state.results.map((r) => `- ${r.format}, ${r.text.length} characters, ${r.source}${r.after ? `, ${r.after.toFixed(1)} s after start` : ''}, seen ${r.times}×`)].join('\n').replace('__V__', __APP_VERSION__).replace('__B__', __BUILD__));
@@ -259,4 +334,5 @@ $('file').onchange = async () => { const files = [...$('file').files]; $('file')
 document.addEventListener('paste', (e) => { const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/')); if (files.length) scanFiles(files); });
 
 applyTheme();
-startEngine().then(() => startCamera(), (e) => { state.error = String(e.message || e); message('The scanner could not start: ' + state.error); });
+if (native) { placePicture(); cameraChanged(); }
+startEngine().then(() => { state.readyAfter = native && host.sinceStart ? host.sinceStart() : 0; startCamera(); }, (e) => { state.error = String(e.message || e); message('The scanner could not start: ' + state.error); });

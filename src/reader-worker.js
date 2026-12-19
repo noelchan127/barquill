@@ -16,9 +16,20 @@ function pixels(bitmap, crop, maxSide) {
   return { image: ctx.getImageData(0, 0, w, h), toSource: (p) => ({ x: p.x / k + c.x, y: p.y / k + c.y }) };
 }
 
+// A camera picture from the Android shell: brightness only, in the sensor's orientation. Turns the wanted part upright.
+function upright({ data, w, h, rotation }, c) {
+  const X = Math.max(0, Math.round(c.x)), Y = Math.max(0, Math.round(c.y));
+  const side = rotation % 180 === 90, W = Math.min(Math.round(c.w), (side ? h : w) - X), H = Math.min(Math.round(c.h), (side ? w : h) - Y);
+  const out = new Uint32Array(W * H);
+  // Step through the source for one pixel right and one pixel down in the upright picture.
+  const [start, right, down] = { 0: [0, 1, w], 90: [(h - 1) * w, -w, 1], 180: [w * h - 1, -1, -w], 270: [w - 1, w, -1] }[rotation];
+  for (let y = 0, o = 0; y < H; y++) for (let x = 0, s = start + X * right + (Y + y) * down; x < W; x++, s += right) out[o++] = 0xff000000 | (data[s] * 0x010101);
+  return { image: new ImageData(new Uint8ClampedArray(out.buffer), W, H), toSource: (p) => ({ x: p.x + X, y: p.y + Y }) };
+}
+
 async function read(bitmap, crop, maxSide, options) {
   const t = performance.now();
-  const { image, toSource } = pixels(bitmap, crop, maxSide);
+  const { image, toSource } = bitmap.data ? upright(bitmap, crop) : pixels(bitmap, crop, maxSide);
   const found = await readBarcodes(image, options);
   return {
     ms: performance.now() - t,
@@ -58,6 +69,6 @@ self.onmessage = async ({ data }) => {
   } catch (e) {
     self.postMessage({ id, ok: false, error: String((e && e.message) || e) });
   } finally {
-    if (data.bitmap) data.bitmap.close();
+    if (data.bitmap && data.bitmap.close) data.bitmap.close();
   }
 };
