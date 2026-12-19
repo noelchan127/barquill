@@ -1,6 +1,6 @@
 // Reads codes off the main thread. The engine (zxing-cpp, WebAssembly) is passed in, so nothing is ever downloaded.
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
-import { barsAgree } from './verify.js';
+import { barsAgree, pdfAgrees } from './verify.js';
 
 const LIVE = { tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, minLineCount: 4, maxNumberOfSymbols: 12 };
 const PHOTO = { ...LIVE, maxNumberOfSymbols: 60 };
@@ -33,7 +33,7 @@ const passed = new Map();
 function checkOnce(image, corners, r, live) {
   const key = r.format + '\n' + r.text, now = performance.now(), seen = passed.get(key);
   if (live && seen && seen.times >= 2 && now - seen.at < 30000) return 'yes';
-  const result = barsAgree(image, corners, r.format, r.text, r.isInverted);
+  const result = /PDF417/.test(r.format) ? pdfAgrees(r.extra) : barsAgree(image, corners, r.format, r.text, r.isInverted);
   if (live && result === 'yes') { if (passed.size > 200) passed.clear(); passed.set(key, { times: seen && now - seen.at < 30000 ? seen.times + 1 : 1, at: now }); }
   return result;
 }
@@ -71,11 +71,11 @@ self.onmessage = async ({ data }) => {
         const seen = new Set(r.codes.map((c) => c.format + '\n' + c.text));
         r = { ms: r.ms + full.ms, codes: r.codes.concat(full.codes.filter((c) => !seen.has(c.format + '\n' + c.text))) };
       }
-      // A photo gives no second look, so read PDF417 again at other sizes; without a match it is marked as unsure.
-      if (r.codes.some((c) => c.format.includes('PDF417'))) {
+      // A photo gives no second look, so a damaged PDF417 is read again at other sizes; without a match it is marked as unsure.
+      if (r.codes.some((c) => c.format.includes('PDF417') && c.checked !== 'yes')) {
         const again = new Set();
         for (const side of [1500, 2600]) (await read(data.bitmap, null, Math.min(side, big * 0.85), PHOTO)).codes.forEach((c) => again.add(c.text));
-        r.codes.forEach((c) => { if (c.format.includes('PDF417') && !again.has(c.text)) c.unsure = true; });
+        r.codes.forEach((c) => { if (c.format.includes('PDF417') && c.checked !== 'yes' && !again.has(c.text)) c.unsure = true; });
       }
       self.postMessage({ id, ok: true, ...r });
     }

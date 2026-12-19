@@ -31,7 +31,7 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri, not star
 ## Gotchas
 - `zxing-wasm` downloads its engine from a CDN unless `wasmBinary` is given. Always pass it; the page's CSP blocks all network access anyway.
 - `applicationId` `io.github.noelchan127.barquill.cameratest` is temporary. The final ID and signing key can never change once real builds exist.
-- Every live code needs two matching reads: blurred PDF417 can decode to garbage that passes its checks (about 2 in 127 on distorted images, and seen on a real phone). In photos, PDF417 is re-read at other sizes and marked unsure without a match.
+- Every live code needs two matching reads. Damaged PDF417 can be "corrected" into garbage (seen on a real phone); `pdfAgrees()` in `verify.js` uses the engine's unused error correction (`extra.UEC`): under 0.1 is dropped, under 0.3 needs 4 matching reads (in photos: a match at another size, or it is marked unsure). QR, Data Matrix, Aztec and Micro QR gave no wrong reads in the same test, so they are not checked.
 - Android lenses: telephoto lenses are reached by zooming the main logical camera; the phone decides when to switch lens. `findLenses()` builds the buttons from the zoom range, the physical cameras and separately listed back cameras.
 - The Android copy of the page is `dist/android/index.html`; it differs only in `connect-src 'self'`, for `/camera/frame`.
 - A partly visible ITF barcode decodes as a shorter one (seen on a real phone). `minLineCount: 4` stops most of it and other false 1D reads; ITF that is not 14 digits with a valid check digit needs 4 matching reads and is marked unsure.

@@ -100,6 +100,13 @@ export function clearEnds(image, corners, count, inverted = false) {
   return good >= 2;
 }
 
+// PDF417: damage beyond what its error correction can mend may be "mended" into garbage. The engine tells how much of the
+// correction was left unused (1 = none needed, 0 = all of it); garbage comes out at or near 0.
+export function pdfAgrees(extra) {
+  let unused; try { unused = JSON.parse(extra || '{}').UEC; } catch { /* not given */ }
+  return typeof unused !== 'number' ? 'unknown' : unused < 0.1 ? 'no' : unused < 0.3 ? 'unknown' : 'yes';
+}
+
 // 'yes', 'no', or 'unknown' when the text could have been drawn in a way not covered here.
 export function barsAgree(image, corners, format, text, inverted) {
   const m = matchBars(image, corners, format, text, inverted);
