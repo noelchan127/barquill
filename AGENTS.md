@@ -31,6 +31,8 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri, not star
 ## Gotchas
 - `zxing-wasm` downloads its engine from a CDN unless `wasmBinary` is given. Always pass it; the page's CSP blocks all network access anyway.
 - `applicationId` `io.github.noelchan127.barquill.cameratest` is temporary. The final ID and signing key can never change once real builds exist.
-- Ordinary barcodes have weak checks, so live scanning only accepts one after two matching reads; 2D codes count at once.
+- Every live code needs two matching reads: blurred PDF417 can decode to garbage that passes its checks (about 2 in 127 on distorted images, and seen on a real phone). In photos, PDF417 is re-read at other sizes and marked unsure without a match.
+- Camera choice: `facingMode: environment` gives the ultra-wide (no torch or zoom) on the Galaxy S24 Ultra, so `openCamera()` picks the lowest-numbered back camera. The torch button switches to that camera if the current one has no torch. The user's own choice is remembered by label (`bq-camera`).
+- Test builds show the CI run number as the build; the version stays the same.
 - UPC-A reads as EAN-13 with a leading zero; `add()` in `main.js` turns it back.
 - "Copy report" must never include the contents of scanned codes.

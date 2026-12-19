@@ -47,4 +47,43 @@ const results = (p) => p.evaluate(() => window.__barquill.results.map((r) => ({ 
   check(!problems.length, 'no page errors ' + problems.join(' | ')); check(!network.length, 'no network requests ' + network.join(' '));
   await browser.close();
 }
+{ // 3. Camera choice, torch and haptics, on an imitation of the Galaxy S24 Ultra's cameras
+  const browser = await chromium.launch({ executablePath: chrome });
+  const p = await browser.newPage({ viewport: { width: 412, height: 883 } });
+  await p.addInitScript(() => {
+    const cams = [['1', 'camera 1, facing front'], ['3', 'camera 3, facing front'], ['2', 'camera 2, facing back'], ['0', 'camera 0, facing back']];
+    let allowed = false; window.torch = false; window.buzzes = [];
+    window.BarquillAndroid = { haptic: (k) => window.buzzes.push(k), setBarsDark() {}, copy(t) { window.copied = t; }, device: () => 'imitation' };
+    const md = navigator.mediaDevices || {};
+    Object.defineProperty(navigator, 'mediaDevices', { value: md, configurable: true });
+    md.enumerateDevices = async () => cams.map(([id, label]) => ({ kind: 'videoinput', deviceId: allowed ? id : '', label: allowed ? label : '' }));
+    md.getUserMedia = async ({ video }) => {
+      allowed = true;
+      const id = video.deviceId ? video.deviceId.exact : '2', c = document.createElement('canvas'); c.width = 1080; c.height = 1920;
+      const g = c.getContext('2d'); setInterval(() => { g.fillStyle = '#777'; g.fillRect(0, 0, 1080, 1920); }, 60);
+      const s = c.captureStream(15), t = s.getVideoTracks()[0];
+      Object.defineProperty(t, 'label', { value: cams.find((x) => x[0] === id)[1] });
+      const born = performance.now();
+      t.getSettings = () => ({ deviceId: id, width: 1080, height: 1920, zoom: 1 });
+      t.getCapabilities = () => (id === '0' && performance.now() - born > 250 ? { torch: true, zoom: { min: 1, max: 10 } } : {});
+      t.applyConstraints = async (k) => { const a = k.advanced[0]; if ('torch' in a) { if (id !== '0') throw new Error('no torch'); window.torch = a.torch; } };
+      return s;
+    };
+  });
+  await p.goto(url);
+  const label = () => p.evaluate(() => window.__barquill.track && window.__barquill.track.label);
+  await p.waitForSelector('#zoomWrap:not([hidden])', { timeout: 20000 });
+  check(await label() === 'camera 0, facing back', 'camera: main back camera chosen');
+  await p.click('#torch'); await p.waitForFunction(() => window.torch === true, null, { timeout: 5000 }).catch(() => {});
+  check(await p.evaluate(() => window.torch), 'torch: turns on'); check((await p.textContent('#torch')) === 'Torch on', 'torch: button shows it is on');
+  await p.screenshot({ path: 'tests/ui/out/torch.png' });
+  await p.click('#torch'); await p.waitForTimeout(100); check(!(await p.evaluate(() => window.torch)), 'torch: turns off');
+  await p.selectOption('#cam', '2'); await p.waitForFunction(() => window.__barquill.track && window.__barquill.track.label.startsWith('camera 2')); await p.waitForTimeout(1300);
+  await p.click('#torch'); await p.waitForFunction(() => window.torch === true, null, { timeout: 8000 }).catch(() => {});
+  check(await p.evaluate(() => window.torch) && await label() === 'camera 0, facing back', 'torch: switches from a camera without one');
+  await p.evaluate(() => { window.buzzes.length = 0; }); await p.click('#clear'); await p.click('#report');
+  check((await p.evaluate(() => window.buzzes.join())) === 'tap,tap', 'haptics: one tick per button');
+  check((await p.evaluate(() => window.copied)).includes('Torch: true'), 'report mentions the torch');
+  await browser.close();
+}
 process.exit(failed ? 1 : 0);

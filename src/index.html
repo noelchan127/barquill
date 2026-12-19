@@ -50,12 +50,12 @@ select{min-height:44px;border:1px solid var(--border);border-radius:10px;backgro
 </style>
 </head>
 <body>
-<header><b>Barquill</b><small>camera test __VERSION__</small><span class="grow"></span><button class="btn" id="theme"></button></header>
+<header><b>Barquill</b><small>test __VERSION__ · build __BUILD__</small><span class="grow"></span><button class="btn" id="theme"></button></header>
 <section id="stage" aria-label="Camera">
   <video id="video" playsinline muted></video>
   <canvas id="overlay"></canvas>
   <div id="controls" hidden>
-    <button class="btn" id="torch" aria-pressed="false" hidden>Torch</button>
+    <button class="btn" id="torch" aria-pressed="false" hidden>Torch off</button>
     <div id="zoomWrap" hidden><input type="range" id="zoom" aria-label="Zoom"><span id="zoomVal"></span></div>
   </div>
   <div id="msg"><span id="msgText">Getting ready…</span><button class="btn primary" id="start" hidden>Start camera</button></div>

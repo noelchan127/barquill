@@ -42,6 +42,9 @@ jobs:
         with: { gradle-version: '8.14.3' }
       - uses: actions/download-artifact@v8
         with: { name: web, path: web-dist }
+      # The same temporary key each time, so a new test build installs over the last one.
+      - uses: actions/cache@v4
+        with: { path: ~/.android/debug.keystore, key: test-signing-key }
       - name: Build the APK
         run: |
           mkdir -p android/app/src/main/assets out

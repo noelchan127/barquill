@@ -163,8 +163,9 @@ public class MainActivity extends ComponentActivity {
         }
 
         @JavascriptInterface
-        public void haptic() {
-            runOnUiThread(() -> web.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS));
+        public void haptic(String kind) {
+            int scan = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.LONG_PRESS;
+            runOnUiThread(() -> web.performHapticFeedback("scan".equals(kind) ? scan : HapticFeedbackConstants.KEYBOARD_TAP));
         }
 
         @JavascriptInterface

@@ -47,6 +47,12 @@ self.onmessage = async ({ data }) => {
         const seen = new Set(r.codes.map((c) => c.format + '\n' + c.text));
         r = { ms: r.ms + full.ms, codes: r.codes.concat(full.codes.filter((c) => !seen.has(c.format + '\n' + c.text))) };
       }
+      // A photo gives no second look, so read PDF417 again at other sizes; without a match it is marked as unsure.
+      if (r.codes.some((c) => c.format.includes('PDF417'))) {
+        const again = new Set();
+        for (const side of [1500, 2600]) (await read(data.bitmap, null, Math.min(side, big * 0.85), PHOTO)).codes.forEach((c) => again.add(c.text));
+        r.codes.forEach((c) => { if (c.format.includes('PDF417') && !again.has(c.text)) c.unsure = true; });
+      }
       self.postMessage({ id, ok: true, ...r });
     }
   } catch (e) {

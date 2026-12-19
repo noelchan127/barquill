@@ -14,6 +14,9 @@ async function copy(text) {
     toast('Copied');
   } catch { toast('Could not copy'); }
 }
+// Short tick for buttons, a stronger one for a scanned code. The phone's own touch-feedback setting still applies.
+const buzz = (kind) => { if (host) host.haptic(kind); else if (navigator.vibrate) navigator.vibrate(kind === 'scan' ? 40 : 10); };
+document.addEventListener('click', (e) => { if (e.isTrusted && e.target.closest('button,select')) buzz('tap'); }, true);
 const load = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const save = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 
@@ -60,22 +63,53 @@ function stopCamera() {
   overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height);
 }
 let starting = 0;
+const isBack = (label) => /back|rear|environment/i.test(label);
+const cameraNumber = (label) => Number((label.match(/\d+/) || [99])[0]);
+async function cameraList() { return (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput'); }
+// Android numbers the main back camera lowest, and it is the one with the torch. Left alone, the browser may pick
+// another one (on the Galaxy S24 Ultra the ultra-wide, which has no torch or zoom).
+function mainBackCamera(cams) { return cams.filter((c) => isBack(c.label)).sort((a, b) => cameraNumber(a.label) - cameraNumber(b.label))[0]; }
+const openStream = (want) => navigator.mediaDevices.getUserMedia({ video: want, audio: false });
+async function openCamera(deviceId) {
+  const want = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
+  if (deviceId) return openStream({ ...want, deviceId: { exact: deviceId } });
+  // Camera names are only given once access is allowed, so the first start may have to open twice.
+  const choose = (cams) => cams.find((c) => c.label && c.label === load('bq-camera')) || mainBackCamera(cams);
+  let best = choose(await cameraList());
+  if (best) { try { return await openStream({ ...want, deviceId: { exact: best.deviceId } }); } catch (e) { if (e.name === 'NotAllowedError') throw e; } }
+  const first = await openStream({ ...want, facingMode: { ideal: 'environment' } });
+  best = choose(await cameraList());
+  if (!best || best.deviceId === first.getVideoTracks()[0].getSettings().deviceId) return first;
+  first.getTracks().forEach((t) => t.stop());
+  try { return await openStream({ ...want, deviceId: { exact: best.deviceId } }); } catch { return openStream({ ...want, facingMode: { ideal: 'environment' } }); }
+}
+// Torch and zoom can be reported a moment after the picture starts.
+async function readCaps(track) {
+  let caps = {};
+  for (let i = 0; i < 8; i++) {
+    caps = track.getCapabilities ? track.getCapabilities() : {};
+    if (caps.torch || caps.zoom || !isBack(track.label)) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return caps;
+}
 async function startCamera(deviceId) {
   const turn = ++starting;
   stopCamera(); message('Starting the camera…');
-  const want = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
-  if (deviceId) want.deviceId = { exact: deviceId }; else want.facingMode = { ideal: 'environment' };
   try {
     if (!navigator.mediaDevices) throw Object.assign(new Error('no camera support'), { name: 'NotFoundError' });
-    const stream = await navigator.mediaDevices.getUserMedia({ video: want, audio: false });
+    const stream = await openCamera(deviceId);
     if (turn !== starting || document.hidden) { stream.getTracks().forEach((t) => t.stop()); return; }
     state.stream = stream; state.track = stream.getVideoTracks()[0];
     video.srcObject = stream; await video.play();
-    state.caps = state.track.getCapabilities ? state.track.getCapabilities() : {};
+    state.caps = {}; setUpControls(); await listCameras();
+    message(''); state.running = true; state.error = ''; state.ms = []; state.frames = 0; state.since = performance.now();
+    loop(turn);
+    const caps = await readCaps(stream.getVideoTracks()[0]);
+    if (turn !== starting) return false;
+    state.caps = caps; setUpControls();
     if (state.caps.focusMode && state.caps.focusMode.includes('continuous')) state.track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
-    setUpControls(); await listCameras();
-    state.running = true; state.error = ''; state.ms = []; state.frames = 0; state.since = performance.now();
-    message(''); loop(turn);
+    return true;
   } catch (e) {
     if (turn !== starting) return;
     state.error = `${e.name}: ${e.message}`;
@@ -84,7 +118,7 @@ async function startCamera(deviceId) {
 }
 function setUpControls() {
   const c = state.caps;
-  $('torch').hidden = !c.torch; $('torch').setAttribute('aria-pressed', 'false');
+  $('torch').hidden = !c.torch && !(state.cameraInfo || []).some((x) => isBack(x.label)); setTorchLook(false);
   const zoomable = c.zoom && c.zoom.max > c.zoom.min;
   $('zoomWrap').hidden = !zoomable;
   if (zoomable) {
@@ -92,11 +126,19 @@ function setUpControls() {
     Object.assign($('zoom'), { min: Math.max(c.zoom.min, 0.5), max: Math.min(c.zoom.max, 8), step: 0.1 }); $('zoom').value = now;
     $('zoomVal').textContent = Number(now).toFixed(1) + '×';
   }
-  $('controls').hidden = !c.torch && !zoomable;
+  $('controls').hidden = $('torch').hidden && !zoomable;
 }
+function setTorchLook(on) { $('torch').setAttribute('aria-pressed', String(on)); $('torch').textContent = on ? 'Torch on' : 'Torch off'; }
 $('torch').onclick = async () => {
   const on = $('torch').getAttribute('aria-pressed') !== 'true';
-  try { await state.track.applyConstraints({ advanced: [{ torch: on }] }); $('torch').setAttribute('aria-pressed', String(on)); } catch { toast('The torch did not respond'); }
+  $('torch').disabled = true;
+  try {
+    // This camera has no torch: move to the main back camera, which does.
+    if (on && !state.caps.torch) { const main = mainBackCamera(state.cameraInfo); if (main && main.label !== state.track.label) await startCamera(main.deviceId); }
+    if (!state.caps.torch) throw new Error('no torch');
+    await state.track.applyConstraints({ advanced: [{ torch: on }] }); setTorchLook(on);
+  } catch (e) { state.error = 'Torch: ' + (e.message || e); toast('No torch is available on this camera'); }
+  $('torch').disabled = false;
 };
 let zoomBusy = false, zoomNext = null;
 $('zoom').oninput = async () => {
@@ -107,13 +149,16 @@ $('zoom').oninput = async () => {
   zoomBusy = false;
 };
 async function listCameras() {
-  const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+  const cams = await cameraList();
+  state.cameraInfo = cams;
   state.cameras = cams.map((c) => c.label);
   $('camWrap').hidden = cams.length < 2;
-  const current = state.track.getSettings().deviceId;
-  $('cam').replaceChildren(...cams.map((c, i) => new Option(c.label || `Camera ${i + 1}`, c.deviceId, false, c.deviceId === current)));
+  const current = state.track.getSettings().deviceId, main = mainBackCamera(cams);
+  let backs = 1, fronts = 0;
+  const names = cams.map((c, i) => (!c.label ? `Camera ${i + 1}` : c === main ? 'Back (main)' : isBack(c.label) ? `Back ${++backs}` : /front/i.test(c.label) ? `Front ${++fronts}` : c.label));
+  $('cam').replaceChildren(...cams.map((c, i) => new Option(names[i], c.deviceId, false, c.deviceId === current)));
 }
-$('cam').onchange = () => startCamera($('cam').value);
+$('cam').onchange = () => { const c = state.cameraInfo.find((x) => x.deviceId === $('cam').value); if (c) save('bq-camera', c.label); startCamera($('cam').value); };
 $('start').onclick = () => startCamera();
 document.addEventListener('visibilitychange', () => { if (document.hidden) { starting++; stopCamera(); } else if (state.engine) startCamera(); });
 
@@ -124,7 +169,9 @@ function visiblePart() {
   const w = Math.min(vw, video.clientWidth / k), h = Math.min(vh, video.clientHeight / k);
   return { x: (vw - w) / 2, y: (vh - h) / 2, w, h, k };
 }
-const recent = new Map(); // codes without strong checks must be read twice before they count
+// A code counts only after two matching reads. A blurred picture can give a garbled result that still passes the
+// code's own checks (seen with PDF417), but it does not come out garbled the same way twice.
+const recent = new Map();
 const nextFrame = () => new Promise((r) => (video.requestVideoFrameCallback ? video.requestVideoFrameCallback(r) : requestAnimationFrame(r)));
 async function loop(turn) {
   let n = 0;
@@ -146,11 +193,10 @@ async function loop(turn) {
     await Promise.race([nextFrame(), new Promise((r) => setTimeout(r, 500))]);
   }
 }
-const MATRIX = /QR|Aztec|Data ?Matrix|PDF417|MaxiCode/i;
 function confirmLive(c) {
   const key = c.format + '\n' + c.text, now = performance.now(), seen = recent.get(key);
-  recent.set(key, { at: now, count: seen && now - seen.at < 1500 ? seen.count + 1 : 1 });
-  if (MATRIX.test(c.format) || recent.get(key).count >= 2) add(c, 'Camera', seen && now - seen.at < 3000);
+  recent.set(key, { at: now, count: seen && now - seen.at < 3000 ? seen.count + 1 : 1 });
+  if (recent.get(key).count >= 2) add(c, 'Camera', seen && now - seen.at < 3000);
 }
 function draw(codes, part) {
   const dpr = devicePixelRatio || 1, w = video.clientWidth, h = video.clientHeight;
@@ -167,14 +213,14 @@ function add(c, source, still) {
   const old = state.results.find((r) => r.text === c.text && r.format === c.format);
   if (old) { if (!still) { old.times++; render(); } return; }
   state.results.unshift({ ...c, source, times: 1, at: new Date(), after: source === 'Camera' ? (performance.now() - state.since) / 1000 : null });
-  if (host) host.haptic(); else if (navigator.vibrate) navigator.vibrate(30);
+  buzz('scan');
   render();
 }
 function render() {
   $('empty').hidden = state.results.length > 0;
   $('list').replaceChildren(...state.results.map((r) => {
     const li = document.createElement('li'), div = document.createElement('div'), p = document.createElement('p'), small = document.createElement('small'), b = document.createElement('button');
-    p.textContent = r.text; small.textContent = `${r.format} · ${r.source} · ${r.at.toLocaleTimeString()}${r.times > 1 ? ` · seen ${r.times}×` : ''}`;
+    p.textContent = r.text; small.textContent = `${r.format} · ${r.source} · ${r.at.toLocaleTimeString()}${r.times > 1 ? ` · seen ${r.times}×` : ''}${r.unsure ? ' · may be misread, please check' : ''}`;
     b.className = 'btn'; b.textContent = 'Copy'; b.onclick = () => copy(r.text);
     div.append(p, small); li.append(div, b); return li;
   }));
@@ -187,12 +233,12 @@ function numbers() {
 function stats() { const n = numbers(); $('stats').textContent = state.running ? `Picture ${n.size} · ${n.rate} looks per second · ${n.typical} ms each` : ''; }
 $('report').onclick = () => {
   const n = numbers(), c = state.caps;
-  copy(['Barquill camera test __V__', `Device: ${host ? host.device() : navigator.userAgent}`, `Browser engine: ${(navigator.userAgent.match(/Chrome\/[\d.]+/) || [''])[0]}`,
+  copy(['Barquill camera test __V__ (build __B__)', `Device: ${host ? host.device() : navigator.userAgent}`, `Browser engine: ${(navigator.userAgent.match(/Chrome\/[\d.]+/) || [''])[0]}`,
     `Camera: ${state.track ? state.track.label : 'none'} (${(state.cameras || []).length} listed: ${(state.cameras || []).join(' | ')})`,
     `Picture: ${n.size}, ${n.rate} looks/s, ${n.typical} ms each`, `Torch: ${!!c.torch}, zoom: ${c.zoom ? `${c.zoom.min}-${c.zoom.max}` : 'no'}, focus: ${(c.focusMode || []).join('/') || 'not reported'}`,
     `Last error: ${state.error || 'none'}`, `Codes read: ${state.results.length}`,
     // Contents are left out on purpose: a report should be safe to share.
-    ...state.results.map((r) => `- ${r.format}, ${r.text.length} characters, ${r.source}${r.after ? `, ${r.after.toFixed(1)} s after start` : ''}, seen ${r.times}×`)].join('\n').replace('__V__', __APP_VERSION__));
+    ...state.results.map((r) => `- ${r.format}, ${r.text.length} characters, ${r.source}${r.after ? `, ${r.after.toFixed(1)} s after start` : ''}, seen ${r.times}×`)].join('\n').replace('__V__', __APP_VERSION__).replace('__B__', __BUILD__));
 };
 
 // ---------------------------------------------------------------- photos
