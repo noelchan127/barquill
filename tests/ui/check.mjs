@@ -107,8 +107,18 @@ const results = (p) => p.evaluate(() => window.__barquill.results.map((r) => ({ 
   check(got.some((g) => g.format === 'PDF417'), 'Android camera: PDF417 read');
   await p.evaluate(() => { document.querySelector('#stage').style.background = `#ccc`; }); await p.screenshot({ path: 'tests/ui/out/native.png' });
   await p.click('#lenses button:nth-child(3)'); check(await p.evaluate(() => document.querySelector('#lenses [aria-pressed=true]').dataset.lens) === '3×', 'lens: 3× chosen and lit');
-  await p.evaluate(() => { const z = document.querySelector('#zoom'); z.value = 1; z.dispatchEvent(new Event('input')); z.dispatchEvent(new Event('change')); });
-  check(await p.evaluate(() => document.querySelector('#lenses [aria-pressed=true]').dataset.lens) === '5×', 'zoom slider moves the lit lens');
+  await p.evaluate(() => {
+    const el = document.querySelector('#stage'), t = (id, x) => new Touch({ identifier: id, target: el, clientX: x, clientY: 200 });
+    const send = (type, d) => el.dispatchEvent(new TouchEvent(type, { touches: d ? [t(1, 200 - d), t(2, 200 + d)] : [], bubbles: true }));
+    send('touchstart', 50); send('touchmove', 70); send('touchmove', 100); send('touchend', 0);
+  });
+  check(await p.evaluate(() => { const b = document.querySelector('#lenses [aria-pressed=true]'); return b.dataset.lens + b.textContent; }) === '5×6×', 'pinch doubles the zoom and the lit button shows it');
+  for (const y of [100, 205, 333, 470]) {
+    await p.evaluate((v) => document.querySelector('#results').scrollTo(0, v), y); await p.waitForTimeout(500);
+    const cut = await p.evaluate(() => { const top = document.querySelector('#results').getBoundingClientRect().top; return [...document.querySelectorAll('#results li')].some((l) => { const r = l.getBoundingClientRect(); return r.top < top - 1 && r.bottom > top + 1; }); });
+    check(!cut, `results list: nothing sliced at the top (scrolled ${y})`);
+  }
+  await p.evaluate(() => { document.querySelector('#results').scrollTo(0, 0); }); await p.screenshot({ path: 'tests/ui/out/zoomed.png' });
   await p.click('#torch'); check(await p.getAttribute('#torch', 'aria-pressed') === 'true', 'Android torch icon lights up');
   await p.click('#stage', { position: { x: 200, y: 100 } }); check(await p.evaluate(() => window.calls.join()) === '400,200', 'tap to focus');
   check((await p.evaluate(() => window.rect)).every((x) => Number.isInteger(x)), 'picture placed behind the page');

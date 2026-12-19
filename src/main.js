@@ -125,11 +125,6 @@ async function startCamera(deviceId) {
 // Native camera: the shell holds the truth; this shows it.
 let nativeLoop = false;
 const lensName = (n) => (parseFloat(n) < 0.95 ? 'Wide' : parseFloat(n) < 1.5 ? 'Main' : 'Telephoto');
-// The icon shows how wide the lens sees: a broad fan for wide, a narrow one for telephoto.
-function lensIcon(factor) {
-  const a = Math.atan(0.95 / Math.sqrt(factor)), x = 17 * Math.sin(a), y = 19 - 17 * Math.cos(a), f = (n) => n.toFixed(1);
-  return `<svg viewBox="0 0 34 22" aria-hidden="true"><path d="M17 19 ${f(17 - x)} ${f(y)}A17 17 0 0 1 ${f(17 + x)} ${f(y)}Z"/><circle cx="17" cy="19" r="1.6"/></svg>`;
-}
 function cameraChanged() {
   const c = state.native = JSON.parse(host.cameraState());
   state.error = c.error || state.error;
@@ -138,21 +133,18 @@ function cameraChanged() {
   $('torch').hidden = !c.torch; $('torch').setAttribute('aria-pressed', String(!!c.torchOn));
   if ((c.lenses || []).join() !== state.lensList) {
     state.lensList = (c.lenses || []).join();
-    $('lenses').replaceChildren(...(c.lenses || []).map((name) => { const b = document.createElement('button'); b.className = 'btn lens'; b.dataset.lens = name; b.setAttribute('aria-label', `${lensName(name)} lens, ${name}`); b.innerHTML = lensIcon(parseFloat(name)); b.append(name); b.onclick = () => host.lens(name); return b; }));
+    $('lenses').replaceChildren(...(c.lenses || []).map((name) => { const b = document.createElement('button'); b.className = 'lens'; b.dataset.lens = name; b.setAttribute('aria-label', `${lensName(name)} lens, ${name}`); b.append(document.createElement('span')); b.onclick = () => host.lens(name); return b; }));
   }
   // Light up the lens the zoom has reached, so it stays right while the slider moves.
   const value = (b) => parseFloat(b.dataset.lens), separate = c.lens && parseFloat(c.lens) < 1 && c.minZoom >= 0.95;
   const buttons = [...$('lenses').children], reached = separate ? c.lens : (buttons.filter((b) => value(b) <= c.zoom + 0.05).pop() || { dataset: {} }).dataset.lens;
-  buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lens === reached)));
-  $('lenses').hidden = buttons.length < 2;
-  const zoomable = c.maxZoom > c.minZoom;
-  $('zoomWrap').hidden = !zoomable;
-  if (zoomable) {
-    const most = Math.min(c.maxZoom, 10);
-    Object.assign($('zoom'), { min: 0, max: 1, step: 0.001 });
-    if (!state.sliding) $('zoom').value = Math.log(c.zoom / c.minZoom) / Math.log(most / c.minZoom);
-    $('zoomVal').textContent = Number(c.zoom).toFixed(1) + '×';
-  }
+  // The lit button shows the exact zoom, so pinching needs no separate read-out.
+  buttons.forEach((b) => {
+    const on = b.dataset.lens === reached;
+    b.setAttribute('aria-pressed', String(on));
+    b.firstChild.textContent = on ? (separate ? reached : Number(c.zoom.toFixed(1)) + '×') : b.dataset.lens.replace('×', '');
+  });
+  $('lenses').hidden = buttons.length < 2 || c.state !== 'running';
   $('controls').hidden = !state.running;
   if (state.running && state.engine && !nativeLoop) { nativeLoop = true; state.ms = []; state.frames = 0; state.since = performance.now(); loop(++starting); }
 }
@@ -164,8 +156,18 @@ if (native) {
   window.__cameraChanged = cameraChanged;
   new ResizeObserver(placePicture).observe($('stage'));
   addEventListener('resize', placePicture);
+  // Pinch to zoom
+  let pinch = null;
+  const gap = (e) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+  $('stage').addEventListener('touchstart', (e) => { pinch = e.touches.length === 2 ? { gap: gap(e), zoom: state.native.zoom } : null; }, { passive: true });
+  $('stage').addEventListener('touchmove', (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    const c = state.native, z = Math.min(Math.min(c.maxZoom, 10), Math.max(c.minZoom, pinch.zoom * gap(e) / pinch.gap));
+    if (Math.abs(z - (pinch.sent || pinch.zoom)) > 0.02 * z) { pinch.sent = z; host.zoom(z); }
+  }, { passive: true });
+  $('stage').addEventListener('touchend', () => { pinch = null; }, { passive: true });
   $('stage').addEventListener('click', (e) => {
-    if (e.target.closest('#controls,#msg')) return;
+    if (e.target.closest('#controls,#lenses,#msg')) return;
     const r = $('stage').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     host.focus(x * devicePixelRatio, y * devicePixelRatio);
     const ring = document.createElement('i'); ring.className = 'ring'; ring.style.left = x + 'px'; ring.style.top = y + 'px';
@@ -198,12 +200,7 @@ $('torch').onclick = async () => {
   $('torch').disabled = false;
 };
 let zoomBusy = false, zoomNext = null;
-$('zoom').onchange = () => { state.sliding = false; };
 $('zoom').oninput = async () => {
-  if (native) {
-    const c = state.native, z = c.minZoom * (Math.min(c.maxZoom, 10) / c.minZoom) ** Number($('zoom').value);
-    state.sliding = true; $('zoomVal').textContent = z.toFixed(1) + '×'; host.zoom(z); return;
-  }
   zoomNext = Number($('zoom').value); $('zoomVal').textContent = zoomNext.toFixed(1) + '×';
   if (zoomBusy) return;
   zoomBusy = true;
@@ -289,11 +286,13 @@ function draw(codes, part) {
   const dpr = devicePixelRatio || 1, w = video.clientWidth, h = video.clientHeight;
   if (overlay.width !== Math.round(w * dpr) || overlay.height !== Math.round(h * dpr)) { overlay.width = Math.round(w * dpr); overlay.height = Math.round(h * dpr); }
   const g = overlay.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-  g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = '#3ddc84';
+  g.lineWidth = 2.5; g.lineJoin = 'round'; g.strokeStyle = '#3ddc84';
   for (const c of codes) { g.beginPath(); c.corners.forEach((p, i) => g[i ? 'lineTo' : 'moveTo']((p.x - part.x) * part.k, (p.y - part.y) * part.k)); g.closePath(); g.stroke(); }
 }
 
 // ---------------------------------------------------------------- results
+let lastTouch = 0;
+for (const e of ['touchmove', 'wheel']) $('results').addEventListener(e, () => { lastTouch = Date.now(); }, { passive: true });
 function add(c, source, still) {
   if (itfUnsure(c)) c = { ...c, unsure: true };
   // A UPC-A code is read as an EAN-13 with a leading zero; show it the way it is printed.
@@ -303,6 +302,7 @@ function add(c, source, still) {
   state.results.unshift({ ...c, source, times: 1, at: new Date(), after: source === 'Camera' ? (performance.now() - state.since) / 1000 : null });
   buzz('scan');
   render();
+  if (Date.now() - lastTouch > 4000) $('results').scrollTop = 0; // show the new one, unless the list is being read
 }
 function render() {
   $('empty').hidden = state.results.length > 0;
