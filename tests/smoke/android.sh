@@ -32,7 +32,7 @@ adb shell input swipe $((W / 2)) $((H * 7 / 10)) $((W / 2)) $((H * 3 / 10)) 400 
 seen 'Reliable' 4 || adb shell input swipe $((W / 2)) $((H * 7 / 10)) $((W / 2)) $((H * 4 / 10)) 600
 seen 'Reliable' || { log; fail "The code was not made"; }
 shot create; echo "::notice::ok Android: code made and checked"
-sleep 2; dump # the page has stopped moving
+adb shell input swipe $((W / 2)) $((H * 6 / 10)) $((W / 2)) $((H * 4 / 10)) 800; sleep 3; dump # clear of the bar at the bottom
 echo "swatches: $(grep -o '<node[^>]*text="\(#[0-9a-fA-F]*\|Code\|Background\|Add a logo\)"[^>]*' results/ui.xml | grep -o '\(text="[^"]*"\|class="[^"]*"\|clickable="[^"]*"\|bounds="[^"]*"\)' | tr '\n' ' ')"
 tap '#0*' || true; sleep 3; dump; shot colour
 echo "after the tap: $(adb shell dumpsys window | grep -E 'mCurrentFocus' | head -2 | tr '\n' ' ') $(grep -o 'text="[^"]\+"' results/ui.xml | head -30 | tr '\n' ' ')"
