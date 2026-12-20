@@ -20,7 +20,7 @@ for (const arg of process.argv.slice(2)) {
       const ready = () => p.waitForFunction(() => window.__barquill && window.__barquill.state.engine && window.__barquill.loaded, null, { timeout: 60000 });
       await p.goto(url); await ready();
       await p.setInputFiles('#file', 'tests/fixtures/test-sheet.png'); await p.waitForFunction(() => window.__barquill.state.session.length >= 14, null, { timeout: 60000 }).catch(() => {});
-      const read = await p.evaluate(() => window.__barquill.state.session.length);
+      const read = await p.evaluate(() => window.__barquill.state.session.length), want = JSON.parse(fs.readFileSync('tests/fixtures/test-sheet.json')), got = await p.evaluate(() => window.__barquill.state.session.map((x) => x.text)); const missed = want.filter((w) => !got.includes(w.text)).map((w) => w.title); if (missed.length) console.log('not read: ' + missed.join(', '));
       await p.click('#to-create'); await p.fill('#fields [name=url]', 'example.com/menu'); const verdict = async () => { await p.waitForTimeout(250); await p.waitForFunction(() => /good|risky|bad/.test(document.querySelector('#verdict').className), null, { timeout: 60000 }).catch(() => {}); return p.evaluate(() => document.querySelector('#verdict').dataset.result); };
       const plain = await verdict(); await p.setInputFiles('#logoFile', 'assets/icon-1024.png'); await p.waitForSelector('#logoTools:not([hidden])'); const logo = await verdict();
       const [d] = await Promise.all([p.waitForEvent('download'), p.click('#savePng')]); const saved = fs.statSync(await d.path()).size;
