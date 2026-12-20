@@ -3,7 +3,7 @@
 // read as a shorter one. So the bars that the text should have are drawn (bars.js) and compared with the picture itself.
 import { drawings, STEP } from './bars.js';
 
-const SOFT = [0.1, 0.35, 0.6, 0.9, 1.3]; // how blurred the picture may be, in bar widths; the first is for sharp close-ups
+const SOFT = [0.2, 0.35, 0.6, 0.9, 1.3]; // how blurred the picture may be, in bar widths; the first is for sharp close-ups
 const drawn = new Map();
 function drawing(pattern) {
   let d = drawn.get(pattern);
