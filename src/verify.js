@@ -3,7 +3,7 @@
 // read as a shorter one. So the bars that the text should have are drawn (bars.js) and compared with the picture itself.
 import { drawings, STEP } from './bars.js';
 
-const SOFT = [0.35, 0.6, 0.9, 1.3]; // how blurred the picture may be, in bar widths
+const SOFT = [0.1, 0.35, 0.6, 0.9, 1.3]; // how blurred the picture may be, in bar widths; the first is for sharp close-ups
 const drawn = new Map();
 function drawing(pattern) {
   let d = drawn.get(pattern);
@@ -77,7 +77,7 @@ export function matchBars(image, corners, format, text, inverted = false) {
   let ways = drawings(format, text);
   if (!ways.length || ways[0].length > 600 * STEP) return null;
   if (ways.length > 2) {
-    ways = ways.map((p) => ({ p, g: fit(slice(image, corners, 0.5, p.length, inverted).out, p.length, drawing(p)[1], true).mean })).sort((a, b) => b.g - a.g).slice(0, 3).map((x) => x.p);
+    ways = ways.map((p) => ({ p, g: fit(slice(image, corners, 0.5, p.length, inverted).out, p.length, drawing(p)[2], true).mean })).sort((a, b) => b.g - a.g).slice(0, 3).map((x) => x.p);
   }
   let best = { worst: -1, mean: -1 };
   for (const p of ways) for (const band of [0.3, 0.5, 0.7]) {
