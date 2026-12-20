@@ -1,14 +1,14 @@
 # Barquill: notes for AI agents
 
-Read this first, whichever AI tool you are. `CLAUDE.md` and `GEMINI.md` only point here. Keep it up to date, strictly technical and safe for a public repo: it will be made public at the first release.
+Read this first, whichever AI tool you are. `CLAUDE.md` and `GEMINI.md` only point here. Keep it up to date, strictly technical and safe for a public repo, with no personal details.
 
 ## Working with the owner
 - The owner reviews results, not code. Make the changes, test them, push them and report back in plain language; don't ask him to run commands, edit files, merge or tag.
 - Commit as `Noel Chan <noelchan127@users.noreply.github.com>`, plus any attribution trailer your tool requires.
-- Never release, or make the repo public, until the owner explicitly says so. Don't change the version for ordinary changes.
+- Never release until the owner explicitly says so. The version changes only as part of a release.
 
 ## What it is
-Fully offline QR code and barcode reader and generator: Windows (Tauri), Android (WebView shell) and web, from one page. GPL-3.0-or-later. **Stage: test builds; nothing released.** The WebView's own camera access proved too limited (two of four back cameras, no zoom, slow start on a Galaxy S24 Ultra), so Android uses CameraX; reading stays in the page's worker.
+Fully offline QR code and barcode reader and generator: Windows (Tauri), Android (WebView shell) and web, from one page. GPL-3.0-or-later. The WebView's own camera access proved too limited (two of four back cameras, no zoom, slow start on a Galaxy S24 Ultra), so Android uses CameraX; reading stays in the page's worker.
 
 ## Agreed scope for the first version
 - Reader: live camera (torch, zoom), photos already taken, pasted or dropped images; several codes per picture; shows the full link and never opens it by itself.
@@ -29,22 +29,23 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri), Android
 | `src/store.js`, `history-view.js`, `xlsx.js` | Saved codes (IndexedDB), backup; History screen; spreadsheet export |
 | `src/ui.js` | Small helpers and everything asked of the Android or Windows shell |
 | `assets/make-icon.py` | Makes every icon |
-| `build.mjs` | `npm ci && npm run build` writes the single file `dist/barquill-v<version>.html`, and the copies for Android, Windows (`dist/tauri`) and the web (`dist/pages`, not published yet) |
+| `build.mjs` | `npm ci && npm run build` writes the single file `dist/barquill-v<version>.html`, and the copies for Android, Windows (`dist/tauri`) and the web (`dist/pages`) |
 | `android/` | WebView app; `NativeCamera.java` (CameraX picture behind the see-through page, lenses, torch, focus; the page fetches brightness-only frames from `/camera/frame`); bridge `window.BarquillAndroid`; page served by `WebViewAssetLoader`; no INTERNET permission |
 | `desktop/` | Tauri app: `save_file`, `set_theme`, `open_url` (http, https, mailto, tel, sms only); its CSP is in `tauri.conf.json` |
 | `tests/fixtures/` | Test sheet of 14 codes and the script that makes it |
 | `tests/ui/check.mjs` | Scanning, history, creating, themes, no network; run on every build |
+| `tests/ui/browsers.mjs`, `web-update.mjs` | The HTML file and web version in Firefox and WebKit; updating the web version |
 | `tests/smoke/` | `android.sh` on an emulator with a simulated camera; `windows.mjs` on the portable and installed app |
 
-## Before the first release (only when the owner asks for it)
-- Android: final `applicationId` `io.github.noelchan127.barquill` (`android/app/build.gradle`, `tests/smoke/android.sh`); `app_name` "Barquill" instead of "Barquill test"; drop the run number from `versionCode`/`versionName`.
-- Android signing: permanent release key in GitHub Secrets, with a backup for the owner, instead of the cached test key in `build.yml`. Neither the ID nor the key can ever change afterwards.
-- The final app installs beside the test app: tell the owner to back up in the test app and restore in the final one.
-- Android About: licence notices for AndroidX, CameraX and Guava (Apache-2.0). Leave the app itself out of `desktop/THIRD_PARTY_LICENSES.md` and regenerate it.
-- Release workflow (version from `package.json`, release notes), with HTML, Android and Windows files; web version on GitHub Pages.
-- Check the web and HTML versions in Safari and Firefox.
-- README: remove "nothing has been released yet", add download and install notes (Windows needs Edge WebView2 and may warn about an unknown publisher).
-- Make the repo public, then: Dependabot alerts and security updates, secret scanning with push protection, private vulnerability reporting, a ruleset protecting `main`, topics.
+## Releasing (only when the owner asks for it)
+1. Version in `package.json` (and `package-lock.json`, `desktop/Cargo.toml`, `desktop/Cargo.lock`); `.github/release-notes.md`; README if features changed; regenerate `desktop/THIRD_PARTY_LICENSES.md` if its libraries changed (the app itself stays out of it).
+2. Push to `main` and wait for the build and its tests.
+3. Run the **Build** workflow on `main` with `release` ticked and the same version. It makes the tag, the release and the web version on GitHub Pages.
+- Links in the app and on the owner's home page point to `/releases/latest`, so they need no change.
+
+## Never change
+- The Android `applicationId` `io.github.noelchan127.barquill` and the signing key (repository secret `ANDROID_SIGNING_KEY`: `<password>:<keystore in base64>`, alias `barquill`; the owner keeps a backup). Installed copies could not update otherwise.
+- The web version's folder `/barquill/`, the storage names (`barquill` database, `bq-` settings) and the Windows identifier `io.github.noelchan127.barquill`: people's history is stored under them. The web version shares its origin with the owner's other apps, so caches and settings keep their own prefix.
 
 ## Gotchas
 - The Windows app has no test-only code: `build.yml` builds a second copy with WebView2's debugging port open (window setting `additionalBrowserArgs`) for the smoke test, and checks that the shipped one starts and has no such port.
@@ -63,7 +64,6 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri), Android
 - Photos over 24 megapixels are opened at a reduced size through an `<img>`; `createImageBitmap` on a 200-megapixel one takes over 700 MB.
 - `#toast` moves into the open `<dialog>`, which otherwise covers it.
 - `zxing-wasm` downloads its engine from a CDN unless `wasmBinary` is given. Always pass it; the page's CSP blocks all network access anyway.
-- `applicationId` `io.github.noelchan127.barquill.cameratest` is temporary. The final ID and signing key can never change once real builds exist.
 - Every live code needs two matching reads. Damaged PDF417 can be "corrected" into garbage (seen on a real phone); `pdfAgrees()` in `verify.js` uses the engine's unused error correction (`extra.UEC`): under 0.1 is dropped, under 0.3 needs 4 matching reads (in photos: a match at another size, or it is marked unsure). QR, Data Matrix, Aztec and Micro QR gave no wrong reads in the same test, so they are not checked.
 - Android lenses: telephoto lenses are reached by zooming the main logical camera; the phone decides when to switch lens. `findLenses()` builds the buttons from the zoom range, the physical cameras and separately listed back cameras.
 - The Android copy of the page is `dist/android/index.html`; it differs only in `connect-src 'self'`, for `/camera/frame`.
@@ -74,6 +74,6 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri), Android
 - Blur makes the engine guess wrong characters that still pass a barcode's own check, repeatedly (seen on a real phone). `src/bars.js` draws the bars the text should have (EAN, UPC, Code 39, Code 93, Code 128, Codabar, ITF; checked against zint in `tests/bars.test.mjs`) and `src/verify.js` fits them to the picture, allowing for blur and curved packs. A mismatch is dropped; Code 128 drawn in an unusual way counts as unknown and needs 4 matching reads. ITF also needs clear ends. Don't loosen the limits without measuring. The engine gives UPC-E in its long form.
 - Matching reads may be up to 10 s apart; 3 s made PDF417 get missed.
 - Web and Windows camera choice: `facingMode: environment` gives the ultra-wide (no torch or zoom) on the Galaxy S24 Ultra, so `openCamera()` picks the lowest-numbered back camera. The torch button switches to that camera if the current one has no torch. The user's own choice is remembered by label (`bq-camera`).
-- Test builds show the CI run number as the build; the version stays the same.
+- Builds show the CI run number next to the version in Settings.
 - UPC-A reads as EAN-13 with a leading zero; `add()` in `main.js` turns it back.
 - "Copy problem report" must never include the contents of scanned codes.

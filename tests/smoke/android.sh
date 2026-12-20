@@ -2,7 +2,7 @@
 # Installs the app on an emulator with a simulated camera; checks live scanning, making a code, and a picture shared from the gallery.
 set -e
 trap 'echo "::error::Stopped at line $LINENO: $BASH_COMMAND"' ERR
-APK="$1"; PKG=io.github.noelchan127.barquill.cameratest; mkdir -p results
+APK="$1"; PKG=io.github.noelchan127.barquill; mkdir -p results
 dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true; adb shell cat /sdcard/ui.xml > results/ui.xml 2>/dev/null || true; }
 seen() { for i in $(seq 1 "${2:-20}"); do dump; grep -q "$1" results/ui.xml && return 0; sleep 3; done; return 1; }
 shot() { adb exec-out screencap -p > "results/$1.png"; }

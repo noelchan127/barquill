@@ -1,0 +1,31 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directories: [/, /desktop]
+    schedule:
+      interval: monthly
+    groups:
+      npm:
+        patterns: ['*']
+  - package-ecosystem: cargo
+    directory: /desktop
+    schedule:
+      interval: monthly
+    groups:
+      cargo:
+        patterns: ['*']
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: monthly
+    ignore:
+      # Android Gradle Plugin 9 is a major upgrade (needs Gradle 9 and build-script changes); done as its own tested change.
+      - dependency-name: com.android.application
+        update-types: [version-update:semver-major]
+    groups:
+      gradle:
+        patterns: ['*']

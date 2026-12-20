@@ -1,22 +1,38 @@
 name: Build
 
-# Builds and checks the page, then the Android and Windows apps, on each push to main. Nothing is released from here yet.
+# Builds and checks the page, then the Android and Windows apps, on each push to main.
+# A release is published only when this workflow is run by hand with "release" ticked and the version from package.json;
+# it also updates the web version on GitHub Pages.
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Publish a GitHub release with these builds
+        type: boolean
+        default: false
+      version:
+        description: Version to release (must match package.json), for example 1.0.0
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-${{ github.ref }}-${{ inputs.release || false }}
+  cancel-in-progress: ${{ !inputs.release }}
 
 jobs:
   web:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
     steps:
+      - if: inputs.release && github.ref != 'refs/heads/main'
+        run: echo "::error::Release from main only"; exit 1
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm }
@@ -29,8 +45,28 @@ jobs:
           (cd tests/ui && npm install --no-save --silent playwright-core@1)
           bash tests/ui/make-camera.sh /tmp/cam.mjpeg
           node tests/ui/check.mjs "$(command -v google-chrome)" dist/barquill-v*.html /tmp/cam.mjpeg
+      - name: A returning visitor of the web version gets the new one
+        run: node tests/ui/web-update.mjs "$(command -v google-chrome)" dist/pages
+      - id: ver
+        run: |
+          V=$(node -p "require('./package.json').version"); echo "version=$V" >> "$GITHUB_OUTPUT"
+          if [ "${{ inputs.release }}" = true ] && [ "$ASKED" != "$V" ]; then echo "::error::Version '$ASKED' does not match package.json '$V'"; exit 1; fi
+        env: { ASKED: '${{ inputs.version }}' }
       - uses: actions/upload-artifact@v7
-        with: { name: web, path: dist/, if-no-files-found: error }
+        with: { name: web, path: dist/, include-hidden-files: true, if-no-files-found: error }
+
+  # Firefox, and WebKit (the engine inside Safari), with the HTML file and the web version.
+  browsers:
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v8
+        with: { name: web, path: dist }
+      - run: cd tests/ui && npm install --no-save --silent --no-audit --no-fund playwright@1 && npx playwright install --with-deps firefox webkit
+      - run: node tests/ui/browsers.mjs firefox webkit
 
   android:
     needs: web
@@ -43,24 +79,29 @@ jobs:
         with: { gradle-version: '8.14.3' }
       - uses: actions/download-artifact@v8
         with: { name: web, path: web-dist }
-      # The same temporary key each time, so a new test build installs over the last one.
-      - uses: actions/cache@v5
-        with: { path: test-key.jks, key: test-signing-key-v2 }
-      - run: |
-          [ -f test-key.jks ] || keytool -genkeypair -keystore test-key.jks -storepass barquilltest -keypass barquilltest -alias test -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Barquill test builds"
-          echo "ANDROID_KEYSTORE_FILE=$PWD/test-key.jks" >> "$GITHUB_ENV"
+      # One secret holds the release key: "<password>:<keystore in base64>", alias "barquill". Pull requests from forks do
+      # not get it and are signed with a debug key.
+      - name: Load the signing key
+        env: { KEY: '${{ secrets.ANDROID_SIGNING_KEY }}' }
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "::add-mask::${KEY%%:*}"
+            echo "${KEY#*:}" | base64 -d > "$RUNNER_TEMP/release.jks"
+            { echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks"; echo "ANDROID_KEYSTORE_PASSWORD=${KEY%%:*}"; echo "ANDROID_KEY_PASSWORD=${KEY%%:*}"; echo "ANDROID_KEY_ALIAS=barquill"; } >> "$GITHUB_ENV"
+          elif [ "${{ inputs.release }}" = true ]; then echo "::error::A release needs the secret ANDROID_SIGNING_KEY"; exit 1
+          else echo "::warning::No signing key: this build is signed with a temporary debug key"; fi
       - name: Build the APK
-        env: { ANDROID_KEYSTORE_PASSWORD: barquilltest, ANDROID_KEY_ALIAS: test, ANDROID_KEY_PASSWORD: barquilltest } # throwaway test key, not the release key
         run: |
           mkdir -p android/app/src/main/assets out
           cp web-dist/android/index.html android/app/src/main/assets/index.html
-          (cd android && gradle assembleRelease --no-daemon --stacktrace)
-          cp android/app/build/outputs/apk/release/app-release.apk "out/barquill-test-build-${{ github.run_number }}.apk"
-          "$ANDROID_HOME"/build-tools/36.0.0/aapt2 dump permissions out/*.apk
-          "$ANDROID_HOME"/build-tools/36.0.0/apksigner verify --print-certs out/*.apk | grep SHA-256
-          ! "$ANDROID_HOME"/build-tools/36.0.0/aapt2 dump permissions out/*.apk | grep -q android.permission.INTERNET
+          (cd android && gradle assembleRelease bundleRelease --no-daemon --stacktrace)
+          cp android/app/build/outputs/apk/release/app-release.apk "out/barquill-v${{ needs.web.outputs.version }}-android.apk"
+          cp android/app/build/outputs/bundle/release/app-release.aab "out/barquill-v${{ needs.web.outputs.version }}-android-play.aab"
+          "$ANDROID_HOME"/build-tools/36.0.0/aapt2 dump permissions out/*-android.apk
+          "$ANDROID_HOME"/build-tools/36.0.0/apksigner verify --print-certs out/*-android.apk | grep -E "SHA-256|DN"
+          ! "$ANDROID_HOME"/build-tools/36.0.0/aapt2 dump permissions out/*-android.apk | grep -q android.permission.INTERNET
       - uses: actions/upload-artifact@v7
-        with: { name: 'barquill-test-build-${{ github.run_number }}', path: out/*.apk, if-no-files-found: error }
+        with: { name: android, path: out/*, if-no-files-found: error }
 
   test-android:
     needs: android
@@ -68,7 +109,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        with: { name: 'barquill-test-build-${{ github.run_number }}', path: apk }
+        with: { name: android, path: apk }
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -111,8 +152,8 @@ jobs:
           npx tauri build --bundles nsis
       - run: |
           mkdir -p out
-          cp desktop/target/release/bundle/nsis/*-setup.exe "out/barquill-test-build-${{ github.run_number }}-windows-setup.exe"
-          cp desktop/target/release/Barquill.exe "out/barquill-test-build-${{ github.run_number }}-windows-portable.exe"
+          cp desktop/target/release/bundle/nsis/*-setup.exe "out/barquill-v${{ needs.web.outputs.version }}-windows-setup.exe"
+          cp desktop/target/release/Barquill.exe "out/barquill-v${{ needs.web.outputs.version }}-windows-portable.exe"
           ls -la out
       - name: A copy for the tests only, with WebView2's debugging port open
         working-directory: desktop
@@ -123,7 +164,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with: { name: windows-test-copy, path: test-copy/, retention-days: 1 }
       - uses: actions/upload-artifact@v7
-        with: { name: 'barquill-test-build-${{ github.run_number }}-windows', path: out/*.exe, if-no-files-found: error }
+        with: { name: windows, path: out/*.exe, if-no-files-found: error }
 
   test-windows:
     needs: windows
@@ -135,7 +176,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - uses: actions/download-artifact@v8
-        with: { name: 'barquill-test-build-${{ github.run_number }}-windows', path: win }
+        with: { name: windows, path: win }
       - uses: actions/download-artifact@v8
         with: { name: windows-test-copy, path: test-copy }
       - run: npm install --no-save playwright-core@1
@@ -156,3 +197,46 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: smoke-test-windows, path: results/ }
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.release
+    needs: [web, browsers, android, test-android, windows, test-windows]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: web, path: web }
+      - uses: actions/download-artifact@v8
+        with: { pattern: '{windows,android}', path: files, merge-multiple: true }
+      - run: cp web/barquill-v*.html files/ && ls -la files
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ needs.web.outputs.version }}
+          name: Barquill v${{ needs.web.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          body_path: .github/release-notes.md
+          fail_on_unmatched_files: true
+          files: |
+            files/*.html
+            files/*.exe
+            files/*.apk
+            files/*.aab
+
+  pages:
+    if: github.event_name == 'workflow_dispatch' && inputs.release && !github.event.repository.private
+    needs: [web, release]
+    runs-on: ubuntu-latest
+    permissions: { pages: write, id-token: write }
+    environment: { name: github-pages, url: '${{ steps.deploy.outputs.page_url }}' }
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: web, path: web }
+      # A name per attempt, so running this again never finds two copies; and a short wait, because the list of artifacts can
+      # lag just after the upload.
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: web/pages, name: 'github-pages-${{ github.run_attempt }}' }
+      - run: sleep 15
+      - id: deploy
+        uses: actions/deploy-pages@v5
+        with: { artifact_name: 'github-pages-${{ github.run_attempt }}' }

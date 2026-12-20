@@ -1,6 +1,6 @@
 {
   "name": "barquill",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Offline QR code and barcode reader and generator",
   "scripts": {
     "build": "node build.mjs"

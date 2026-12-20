@@ -1,0 +1,40 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Edition
+      options:
+        - Web version (noelchan127.github.io)
+        - Windows app (installer)
+        - Windows app (portable)
+        - Android app
+        - HTML file
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown in Settings under About, for example 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Device, operating system and browser
+      placeholder: e.g. Windows 11, Chrome 140 / Pixel 8, Android 16
+  - type: textarea
+    id: file
+    attributes:
+      label: Problem report or picture of the code
+      description: "Settings > Copy problem report describes the device and camera, never your codes. Only add a picture if the code holds nothing private: a Wi-Fi or contact code can be read by anyone."

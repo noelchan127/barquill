@@ -170,6 +170,10 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-height:320px;overflow:auto;background:var(--soft);padding:12px;border-radius:8px}
 #toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:8px 18px;border-radius:12px;display:flex;align-items:center;gap:8px;min-height:44px;max-width:calc(100vw - 24px);width:max-content;z-index:60}
 #toast .link{color:inherit;text-decoration:underline}
+.links{list-style:none;margin:0;padding:0;display:grid}
+.links li{display:grid;padding:8px 0;border-top:1px solid var(--line)}
+.links li:last-child{border-bottom:1px solid var(--line)}
+.links a{color:var(--ink);font-weight:600;padding:4px 0;justify-self:start}
 /* ---- wide windows ---- */
 @media (min-width:820px){
 body{flex-direction:row-reverse}
@@ -273,6 +277,8 @@ nav .mark svg{width:44px;height:44px;stroke:none;fill:currentColor}
     <div class="acts"><button class="btn" id="backup">Back up</button><button class="btn" id="restore">Restore</button><button class="btn" id="exportAll">Export to a spreadsheet</button><button class="btn danger" id="clearAll">Clear history</button></div>
     <p class="small">Backups and exports hold everything in plain form, including Wi-Fi passwords. Keep them somewhere safe.</p></div>
   <div class="box"><h2>About</h2><p>Barquill __VERSION__ <span class="small">(build __BUILD__)</span></p><p class="small">Copyright © 2026 Noel Chan. Free software under the GNU General Public License, version 3 or later, with no warranty. It works without any internet connection and sends nothing.</p><p class="small">QR Code is a registered trademark of DENSO WAVE INCORPORATED.</p>
+    <ul class="links"><li><a href="https://github.com/noelchan127/barquill/releases/latest">Latest release</a><span class="small">Check for a newer version, or get the Windows, Android or HTML version</span></li><li><a href="https://github.com/noelchan127/barquill">Project page on GitHub</a><span class="small">Source code, and where to report problems</span></li><li><a href="https://noelchan127.github.io/">More apps by Noel Chan</a><span class="small">Home page</span></li></ul>
+    <p class="small">These open in your browser. Barquill itself never goes online, so it does not look for updates by itself.</p>
     <div class="acts"><button class="btn" id="report">Copy problem report</button></div><p class="small">The report describes the device and camera. It never includes your codes.</p>
     <div><details><summary>Scanning and drawing engine: ZXing-C++ (Apache 2.0)</summary><pre>__APACHE_LIC__</pre></details><details><summary>zxing-wasm (MIT)</summary><pre>__ZXW_LIC__</pre></details><details><summary>Zint barcode library (BSD 3-Clause)</summary><pre>__ZINT_LIC__</pre></details>__EXTRA_LICENSES__</div></div>
 </div></section>

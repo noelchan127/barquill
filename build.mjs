@@ -20,12 +20,14 @@ const parts = {
   WORKER: safeScript(await bundle('src/reader-worker.js')), WASM: zlib.gzipSync(fs.readFileSync('node_modules/zxing-wasm/dist/full/zxing_full.wasm'), { level: 9 }).toString('base64'), APP: safeScript(await bundle('src/main.js')),
 };
 const page = (o) => read('src/index.html').replace(/__([A-Z_]+?)__/g, (all, k) => ({ CSP_META: '', HEAD_EXTRA: '', EXTRA_LICENSES: '', ...o }[k] ?? parts[k] ?? all));
+// The Android libraries all have the Apache licence, whose text the page already shows for the engine.
+const androidLibraries = '<details><summary>Android libraries (Apache 2.0)</summary><p class="small">AndroidX (Activity, Core, WebKit, Lifecycle and the libraries they use) and CameraX, copyright The Android Open Source Project. Guava ListenableFuture, copyright The Guava Authors. Kotlin standard library and coroutines, copyright JetBrains s.r.o. and contributors. JSpecify annotations, copyright The JSpecify Authors. All under the Apache License 2.0, shown in full above.</p></details>';
 const rust = fs.existsSync('desktop/THIRD_PARTY_LICENSES.md') ? `<details><summary>Tauri and other Rust libraries (Windows app)</summary><pre>${html(read('desktop/THIRD_PARTY_LICENSES.md')).replace(/&amp;quot;/g, '&quot;')}</pre></details>` : '';
 
 fs.rmSync('dist', { recursive: true, force: true }); for (const d of ['android', 'tauri', 'pages']) fs.mkdirSync('dist/' + d, { recursive: true });
 const single = page({ CSP_META: csp("'none'") });
 fs.writeFileSync(`dist/barquill-v${VERSION}.html`, single);
-fs.writeFileSync('dist/android/index.html', page({ CSP_META: csp("'self'") }));
+fs.writeFileSync('dist/android/index.html', page({ CSP_META: csp("'self'"), EXTRA_LICENSES: androidLibraries }));
 fs.writeFileSync('dist/tauri/index.html', page({ EXTRA_LICENSES: rust })); // its rules are in desktop/tauri.conf.json
 fs.writeFileSync('dist/pages/index.html', page({ CSP_META: csp("'self'", "; manifest-src 'self'"), HEAD_EXTRA: '<link rel="manifest" href="manifest.webmanifest">\n<link rel="apple-touch-icon" href="icon-192.png">\n<script>if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js"))</script>' }));
 fs.writeFileSync('dist/pages/sw.js', read('web/sw.js').replaceAll('__VERSION__', `${VERSION}-${BUILD}`));

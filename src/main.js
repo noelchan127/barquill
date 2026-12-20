@@ -1,5 +1,5 @@
 /* Barquill. Copyright (C) 2026 Noel Chan. GNU GPL v3 or later; see LICENSE. */
-import { $, buzz, copy, desk, host, load, native, save, saveFile, toast } from './ui.js';
+import { $, act, buzz, copy, desk, host, load, native, save, saveFile, toast } from './ui.js';
 import { History, database } from './store.js';
 import * as scan from './scan.js';
 import * as historyView from './history-view.js';
@@ -49,6 +49,8 @@ $('clearAll').onclick = () => { $('clearText').textContent = `Delete all ${app.h
 $('clearNo').onclick = () => $('clearAsk').close();
 $('clearYes').onclick = () => { $('clearAsk').close(); const gone = app.history.remove(app.history.items.map((i) => i.id)); settings(); toast('History cleared', 'Undo', () => { app.history.merge(gone); settings(); }); };
 $('report').onclick = () => copy(scan.report());
+// Links in About open in the browser, never inside the app.
+for (const a of document.querySelectorAll('.links a')) a.onclick = (e) => { e.preventDefault(); act({ type: 'open', url: a.href }); };
 
 // ---------------------------------------------------------------- pictures from elsewhere
 const pictures = (list) => [...(list || [])].filter((f) => f.type.startsWith('image/'));

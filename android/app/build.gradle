@@ -14,13 +14,11 @@ android {
     compileSdk 36
 
     defaultConfig {
-        applicationId 'io.github.noelchan127.barquill.cameratest' // temporary; the final ID is fixed at the first real build
+        applicationId 'io.github.noelchan127.barquill' // never change: installed copies could not update
         minSdk 26
         targetSdk 36 // Google Play requires API 36 for new apps and updates from 31 Aug 2026
-        // Test builds only: the run number keeps each one newer than the last. Remove it with the first real build.
-        def run = (System.getenv('GITHUB_RUN_NUMBER') ?: '0').toInteger()
-        versionCode v[0] * 10000 + v[1] * 100 + v[2] + run
-        versionName "${appVersion}-build${run}"
+        versionCode v[0] * 10000 + v[1] * 100 + v[2]
+        versionName appVersion
     }
 
     signingConfigs {
