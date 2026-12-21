@@ -21,6 +21,7 @@ const dayName = (ms) => { const d = Math.round((new Date().setHours(0, 0, 0, 0) 
 
 export function render() {
   const all = app.history.items, list = selected(), box = $('historyList');
+  if (choosing) { const ids = new Set(all.map((x) => x.id)); for (const id of choosing) if (!ids.has(id)) choosing.delete(id); if (!all.length) choosing = null; } // deleted elsewhere: no longer chosen
   $('historyTools').hidden = !all.length; $('filters').replaceChildren(...FILTERS.filter(([f]) => f === 'all' || f === filter || all.some((x) => matches(x, f))).map(([f, name]) => { const b = button(name, () => { filter = f; limit = 80; render(); }, 'chip'); b.setAttribute('aria-pressed', String(f === filter)); return b; }));
   $('notSaving').hidden = app.saving(); $('storageProblem').hidden = !app.history.problem;
   const rows = []; let day = '';

@@ -322,7 +322,7 @@ async function pasteButton() {
   try {
     const files = []; for (const i of await navigator.clipboard.read()) { const type = i.types.find((t) => t.startsWith('image/')); if (type) files.push(await i.getType(type)); }
     if (files.length) await scanPictures(files); else toast('There is no picture to paste. Copy one first.');
-  } catch { toast('Press Ctrl+V to paste the picture.'); }
+  } catch { toast(`Press ${$('pasteKey').textContent} to paste the picture.`); }
 }
 
 export function setUp(shared) {

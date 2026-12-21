@@ -129,7 +129,7 @@ const fileName = (ext) => { const i = made.text.replace(/^(https?:\/\/(www\.)?|W
 function png() { const l = layout(model), c = toCanvas(model, Math.max(1, Math.round(size / l.w))); return new Promise((r) => { c.toBlob(r, 'image/png'); }); }
 // The code is noted when saving starts: the form may change while a Save dialog is open.
 const remember = (x) => { if (x && app.saving()) app.history.add({ text: x.text, format: x.format, source: 'Created' }); };
-async function savePng() { if (!model) return; const x = made, b = await png(); if (await saveFile(fileName('png'), 'image/png', new Uint8Array(await b.arrayBuffer()))) remember(x); }
+async function savePng() { if (!model) return; const x = made, name = fileName('png'), b = await png(); if (await saveFile(name, 'image/png', new Uint8Array(await b.arrayBuffer()))) remember(x); }
 async function saveSvg() { if (!model) return; const x = made; if (await saveFile(fileName('svg'), 'image/svg+xml', toSvg(model, cellMm()))) remember(x); }
 async function copyPicture() { if (!model) return; const x = made; try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': png() })]); toast('Picture copied'); remember(x); } catch { toast('Could not copy the picture. Save it instead.'); } }
 async function sharePicture() { if (!model) return; const x = made; if (await shareImage(fileName('png'), await png())) remember(x); }

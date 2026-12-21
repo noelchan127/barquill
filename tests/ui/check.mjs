@@ -164,6 +164,19 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   check(a === 'allDay' && b === 'security', `create: focus stays put when the form is redrawn (${a}, ${b})`);
   check(!problems.length, 'no page errors ' + problems.join(' | ')); await browser.close();
 }
+{ // 2i. Choices gone with cleared codes; the Mac paste message; the zoom value readable on white
+  const browser = await chromium.launch({ executablePath: chrome }), p = await browser.newPage({ viewport: { width: 1280, height: 900 } }), problems = []; p.on('pageerror', (e) => problems.push(e.message));
+  await p.addInitScript(() => { Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }); navigator.clipboard.read = async () => { throw new DOMException('denied', 'NotAllowedError'); }; });
+  await p.goto(url); await ready(p);
+  for (const t of ['https://a.example.com/', 'https://b.example.com/']) await p.evaluate((x) => window.__barquill.app.history.add({ text: x, format: 'QRCode', source: 'Photo' }), t);
+  await p.click('#to-history'); await p.click('#chooseStart'); await p.click('#historyList .item-open >> nth=0'); await p.click('#historyList .item-open >> nth=1');
+  await p.click('#to-settings'); await p.click('#clearAll'); await p.click('#clearYes'); await p.click('#to-history');
+  check(await p.isHidden('#chooseBar'), 'history: clearing everything also ends choosing: ' + (await p.isVisible('#chooseBar') ? await p.textContent('#chooseCount') : ''));
+  await p.click('#to-scan'); await p.click('#paste'); await p.waitForTimeout(200); check(/⌘V/.test(await p.textContent('#toast')) && await p.textContent('#pasteKey') === '⌘V', 'Mac: paste hints say ⌘V: ' + await p.textContent('#toast'));
+  const zoom = await p.evaluate(() => { const z = document.querySelector('#zoomVal'); z.textContent = '1.0×'; return getComputedStyle(z).backgroundColor; });
+  check(/rgba\(16, 19, 28/.test(zoom), 'zoom value has a dark background: ' + zoom);
+  check(!problems.length, 'no page errors ' + problems.join(' | ')); await browser.close();
+}
 { // 2c. A phone has no Stop webcam button
   const { browser, p } = await open([], { width: 412, height: 883 });
   check(await p.evaluate(() => document.getElementById('stopWebcam').hidden), 'phone: no Stop webcam button'); await browser.close();
@@ -252,6 +265,7 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   while (await p.evaluate(() => !document.querySelector('#card').hidden)) await back(); hold = true; check(await back() === '', 'Back leaves the app from Scan'); hold = false;
   await p.evaluate(() => { window.give = ['/opened/0']; }); await p.evaluate(() => window.__opened()); check((await p.evaluate(() => window.__barquill.app.history.items.filter((i) => i.source === 'Photo').length)) >= 12, 'picture shared to the app is scanned');
   await p.evaluate(() => { window.give = ['/opened/1']; }); const before = problems.length; await p.evaluate(() => window.__opened()); check((await p.textContent('#toast')).includes('could not be opened'), 'says so if a shared picture cannot be opened'); problems.length = before;
+  await p.click('#to-history'); await p.click('#historyList .item-open >> nth=0'); await p.evaluate(() => { window.give = ['/opened/0']; }); await p.evaluate(() => window.__opened()); check(await p.evaluate(() => !document.querySelector('#detail').open && !document.querySelector('#scan').hidden), 'Android: a picture shared while the details are open closes them and shows Scan');
   await p.click('#to-settings'); await p.click('#clearAll'); check(await back() === '1' && await p.evaluate(() => document.body.dataset.screen === 'settings' && !document.querySelector('#clearAsk').open && window.__barquill.app.history.items.length > 0), 'Back closes the "clear history" question, deleting nothing');
   await p.evaluate(() => { window.calls.length = 0; }); await p.click('#backup'); check(/barquill-backup-.*json,application\/json,true/.test(await p.evaluate(() => window.calls.join())), 'backup handed to Android to save');
   await p.click('#to-create'); await p.fill('#fields [name=url]', 'example.com/cancel'); await p.waitForFunction(() => /good/.test(document.querySelector('#verdict').className), null, { timeout: 15000 }); const has = () => p.evaluate(() => window.__barquill.app.history.items.some((i) => i.text.endsWith('/cancel')));
