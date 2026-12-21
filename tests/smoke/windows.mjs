@@ -37,6 +37,12 @@ if (sheet === 'starts') {
 try {
   await stop(); let page = await start(); await page.screenshot({ path: `${out}/${label}-start.png` });
   check(await page.evaluate(() => isSecureContext && !!navigator.mediaDevices && !!navigator.mediaDevices.getDisplayMedia), 'webcam and screen scanning available');
+  // The test machine has no webcam: the app starts on pictures, Use the webcam says so, and Back returns.
+  const shown = (q) => page.evaluate((x) => { const e = document.querySelector(x); return !!e && !e.hidden && e.getClientRects().length > 0; }, q);
+  check(await shown('#desk') && await shown('#paste') && await shown('#screen') && await shown('#webcam'), 'starts on pictures, paste and the screen');
+  await page.click('#webcam'); await page.waitForFunction(() => !document.querySelector('#msg').hidden && !/Starting|Getting/.test(document.querySelector('#msgText').textContent), null, { timeout: 20000 }).catch(() => {});
+  const said = await page.textContent('#msgText'); check(await shown('#stopWebcam'), `webcam: "${said}", with a way back`); await page.screenshot({ path: `${out}/${label}-webcam.png` });
+  await page.click('#stopWebcam'); check(await shown('#desk') && await page.evaluate(() => !window.__barquill.state.stream), 'back to pictures, webcam off');
   await page.setInputFiles('#file', path.resolve(sheet)); await page.waitForFunction(() => window.__barquill.state.session.length >= 14, null, { timeout: 60000 }).catch(() => {});
   const found = await page.evaluate(() => window.__barquill.state.session.length); check(found === 14, `picture scanned: ${found} of 14 codes`); await page.screenshot({ path: `${out}/${label}-scan.png` });
   await page.click('#to-create'); await page.fill('#fields [name=url]', 'example.com/menu'); await page.waitForFunction(() => /good|risky|bad/.test(document.querySelector('#verdict').className), null, { timeout: 30000 }).catch(() => {});

@@ -36,7 +36,7 @@ function form() {
   $('fields').replaceChildren(...KINDS[kind][2].map(field)); $('fields').onsubmit = (e) => e.preventDefault(); options();
 }
 function field(d) {
-  const v = f(), box = el('label', d.tick ? 'tick' : 'field' + (d.half ? ' half' : '')), set = (x) => { v[d.key] = x; change(); if (d.key === 'security' || d.key === 'allDay') form(); };
+  const v = f(), box = el('label', d.tick ? 'tick' : 'field' + (d.half ? ' half' : '')), set = (x) => { v[d.key] = x; change(); if (d.key === 'security' || d.key === 'allDay') { form(); const again = $('fields').querySelector(`[name="${d.key}"]`); if (again) again.focus(); } }; // the form is redrawn: keep the place
   let i;
   if (d.options) { i = el('select'); i.append(...d.options.map(([val, n]) => new Option(n, val, false, val === v[d.key]))); i.onchange = () => set(i.value); } else if (d.tick) { i = el('input'); i.type = 'checkbox'; i.checked = !!v[d.key]; i.onchange = () => set(i.checked); } else {
     i = el(d.area ? 'textarea' : 'input'); if (d.area) i.rows = d.area; else { i.type = d.when ? (v.allDay ? 'date' : 'datetime-local') : 'text'; if (d.mode) i.inputMode = d.mode; }
@@ -127,18 +127,20 @@ function printAdvice() {
 // ---------------------------------------------------------------- saving
 const fileName = (ext) => { const i = made.text.replace(/^(https?:\/\/(www\.)?|WIFI:|mailto:|tel:|geo:|SMSTO:)/i, ''); const t = kind === 'wifi' ? f().ssid : kind === 'contact' ? [f().first, f().last, !f().first && !f().last && f().company].filter(Boolean).join(' ') : kind === 'event' ? f().title : i; return `${kind === 'barcode' ? 'barcode' : 'code'}-${(t || '').normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'barquill'}.${ext}`; };
 function png() { const l = layout(model), c = toCanvas(model, Math.max(1, Math.round(size / l.w))); return new Promise((r) => { c.toBlob(r, 'image/png'); }); }
-const remember = () => { if (app.saving()) app.history.add({ text: made.text, format: made.format, source: 'Created' }); };
-async function savePng() { if (!model) return; const b = await png(); if (await saveFile(fileName('png'), 'image/png', new Uint8Array(await b.arrayBuffer()))) remember(); }
-async function saveSvg() { if (!model) return; if (await saveFile(fileName('svg'), 'image/svg+xml', toSvg(model, cellMm()))) remember(); }
-async function copyPicture() { if (!model) return; try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': png() })]); toast('Picture copied'); remember(); } catch { toast('Could not copy the picture. Save it instead.'); } }
-async function sharePicture() { if (!model) return; if (await shareImage(fileName('png'), await png())) remember(); }
+// The code is noted when saving starts: the form may change while a Save dialog is open.
+const remember = (x) => { if (x && app.saving()) app.history.add({ text: x.text, format: x.format, source: 'Created' }); };
+async function savePng() { if (!model) return; const x = made, b = await png(); if (await saveFile(fileName('png'), 'image/png', new Uint8Array(await b.arrayBuffer()))) remember(x); }
+async function saveSvg() { if (!model) return; const x = made; if (await saveFile(fileName('svg'), 'image/svg+xml', toSvg(model, cellMm()))) remember(x); }
+async function copyPicture() { if (!model) return; const x = made; try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': png() })]); toast('Picture copied'); remember(x); } catch { toast('Could not copy the picture. Save it instead.'); } }
+async function sharePicture() { if (!model) return; const x = made; if (await shareImage(fileName('png'), await png())) remember(x); }
 
 async function addLogo(file) {
+  const url = URL.createObjectURL(file);
   try {
-    const url = URL.createObjectURL(file), image = new Image(); await new Promise((ok, no) => { image.onload = ok; image.onerror = no; image.src = url; });
-    const w = image.naturalWidth || 300, h = image.naturalHeight || 300, k = Math.min(1, 512 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); c.getContext('2d').drawImage(image, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    const image = new Image(); await new Promise((ok, no) => { image.onload = ok; image.onerror = no; image.src = url; });
+    const w = image.naturalWidth || 300, h = image.naturalHeight || 300, k = Math.min(1, 512 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); c.getContext('2d').drawImage(image, 0, 0, c.width, c.height);
     logo = { image: c, data: c.toDataURL('image/png') }; options(); change();
-  } catch { toast('That picture could not be opened. Try a PNG or JPG.'); }
+  } catch { toast('That picture could not be opened. Try a PNG or JPG.'); } finally { URL.revokeObjectURL(url); }
 }
 // The form that holds this content, if filling it in gives the same code again; otherwise it is edited as plain text, so
 // that nothing in it is lost.

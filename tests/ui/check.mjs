@@ -51,6 +51,123 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   check(!problems.length, 'no page errors ' + problems.join(' | ')); check(!network.length, 'no network requests ' + network.join(' '));
   await browser.close();
 }
+{ // 2b. Computer: the webcam is used only when asked, and turning it off goes back to pictures, pasting and the screen
+  const { browser, p, problems, network } = await open(['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${path.resolve(camera)}`], { width: 1280, height: 900 });
+  const shown = (id) => p.evaluate((i) => { const e = document.getElementById(i); return !e.hidden && e.getClientRects().length > 0; }, id);
+  check(await shown('desk') && !(await p.evaluate(() => window.__barquill.state.stream)), 'computer: starts with pictures and the screen, webcam off');
+  await p.click('#webcam'); await p.waitForFunction(() => window.__barquill.state.running, null, { timeout: 10000 }).catch(() => {});
+  check(await p.evaluate(() => window.__barquill.state.running) && !(await shown('desk')) && await shown('stopWebcam'), 'computer: webcam on, with a way back');
+  await p.screenshot({ path: 'tests/ui/out/webcam.png' });
+  await p.click('#stopWebcam'); await p.waitForTimeout(300);
+  check(await shown('desk') && await shown('paste') && await p.evaluate(() => !window.__barquill.state.stream && !window.__barquill.state.running), 'computer: stop webcam goes back to Paste and Scan the screen, camera off');
+  await p.click('#to-history'); await p.click('#to-scan'); await p.waitForTimeout(500);
+  check(await shown('desk') && await p.evaluate(() => !window.__barquill.state.stream), 'computer: webcam stays off after changing screens');
+  await p.click('#webcam'); await p.waitForFunction(() => window.__barquill.state.running, null, { timeout: 10000 }).catch(() => {}); check(await p.evaluate(() => window.__barquill.state.running), 'computer: webcam can be turned on again');
+  check(!problems.length, 'no page errors ' + problems.join(' | ')); check(!network.length, 'no network requests ' + network.join(' '));
+  await browser.close();
+}
+{ // 2d. Computer: Stop webcam pressed while the webcam is still starting leaves it off
+  const { browser, p, problems } = await open(['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${path.resolve(camera)}`], { width: 1280, height: 900 });
+  await p.evaluate(() => { const was = navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices); navigator.mediaDevices.enumerateDevices = async () => { await new Promise((r) => setTimeout(r, 300)); return was(); }; });
+  await p.click('#webcam'); await p.waitForFunction(() => window.__barquill.state.stream, null, { timeout: 10000 }).catch(() => {}); await p.click('#stopWebcam'); await p.waitForTimeout(1200);
+  check(await p.evaluate(() => !window.__barquill.state.running && !window.__barquill.state.stream && !document.querySelector('#desk').hidden && document.querySelector('#stage').getAttribute('aria-label') === 'Camera off'), 'computer: stopping a webcam that is still starting leaves it off');
+  check(!problems.length, 'no page errors ' + problems.join(' | ')); await browser.close();
+}
+{ // 2e. Computer: a refused webcam offers a way back, and does not ask again by itself
+  const browser = await chromium.launch({ executablePath: chrome }), p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await p.addInitScript(() => { window.asks = 0; navigator.mediaDevices.getUserMedia = async () => { window.asks++; throw new DOMException('denied', 'NotAllowedError'); }; });
+  await p.goto(url); await ready(p); await p.click('#webcam'); await p.waitForFunction(() => /may not use the camera/.test(document.querySelector('#msgText').textContent), null, { timeout: 10000 }).catch(() => {});
+  const visible = await p.isVisible('#stopWebcam'); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(500);
+  check(visible && await p.evaluate(() => window.asks) === 1, 'computer: refused webcam shows a way back and does not ask again by itself');
+  check(await p.innerText('#stopWebcam') === 'Back', 'computer: with no picture, the button says Back: ' + await p.innerText('#stopWebcam'));
+  await p.click('#stopWebcam'); check(await p.isVisible('#paste'), 'computer: back to Paste after a refused webcam'); await browser.close();
+}
+{ // 2f. Computer: if the scanner cannot start, the message is not hidden behind the picture panel
+  const browser = await chromium.launch({ executablePath: chrome }), p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await p.addInitScript(() => { window.Worker = function () { const me = { postMessage() { setTimeout(() => me.onmessage({ data: { id: 1, ok: false, error: 'test failure' } })); }, terminate() {} }; return me; }; });
+  await p.goto(url); await p.waitForTimeout(1500);
+  check(await p.isVisible('#msgText') && /could not start/.test(await p.textContent('#msgText')), 'computer: scanner failure is shown');
+  check(!(await p.isVisible('#stopWebcam')) && !(await p.isVisible('#photo')), 'computer: no buttons that cannot work on the failure screen');
+  const errors = []; p.on('pageerror', (e) => errors.push(e.message));
+  for (const n of [1, 2]) { await p.evaluate((k) => { const d = new DataTransfer(); for (let i = 0; i < k; i++) d.items.add(new File([new Uint8Array(8)], `a${i}.png`, { type: 'image/png' })); document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true })); }, n); await p.waitForTimeout(400); check(/scanner could not start/.test(await p.textContent('#toast')) && !errors.length, `computer: pasting ${n} picture(s) after a failure says why ${errors.join(' | ')}`); }
+  await browser.close();
+}
+{ // 2g. Computer: the webcam is unplugged; Escape; pressed before the scanner is ready; narrow and short windows
+  const args = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${path.resolve(camera)}`];
+  { const { browser, p, problems } = await open(args, { width: 1280, height: 900 });
+    const on = async () => { await p.click('#webcam'); await p.waitForFunction(() => window.__barquill.state.running, null, { timeout: 10000 }).catch(() => {}); };
+    await on(); await p.evaluate(() => window.__barquill.state.track.dispatchEvent(new Event('ended'))); await p.waitForTimeout(200);
+    check(await p.evaluate(() => !window.__barquill.state.running && !window.__barquill.state.stream) && /camera stopped/.test(await p.textContent('#msgText')) && await p.innerText('#stopWebcam') === 'Back' && await p.isVisible('#start'), 'computer: an unplugged webcam is reported, with Try again and Back');
+    await p.click('#stopWebcam'); check(await p.isVisible('#paste'), 'computer: Back after an unplugged webcam');
+    await on(); check(await p.innerText('#stopWebcam') === 'Stop webcam', 'computer: the button says Stop webcam again');
+    await p.setInputFiles('#file', 'tests/fixtures/test-sheet.png'); await p.waitForFunction(() => !document.querySelector('#card').hidden, null, { timeout: 30000 }).catch(() => {});
+    await p.keyboard.press('Escape'); const cardShut = await p.evaluate(() => document.querySelector('#card').hidden && window.__barquill.state.running);
+    await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+    check(cardShut && await p.isVisible('#paste') && await p.evaluate(() => !window.__barquill.state.stream), 'computer: Escape closes the card, then turns off the webcam');
+    check(!problems.length, 'no page errors ' + problems.join(' | ')); await browser.close(); }
+  { const browser = await chromium.launch({ executablePath: chrome, args }), p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await p.addInitScript(() => { const W = window.Worker; window.Worker = function (u) { const me = new W(u), post = me.postMessage.bind(me); me.postMessage = (m, t) => (m.type === 'init' ? setTimeout(() => post(m, t), 1500) : post(m, t)); return me; }; });
+    await p.goto(url); await p.waitForSelector('#webcam', { state: 'visible' }); await p.click('#webcam');
+    check(await p.isVisible('#msgText') && await p.textContent('#msgText') === 'Getting ready…', 'computer: webcam pressed before the scanner is ready says Getting ready: ' + await p.textContent('#msgText'));
+    await p.waitForFunction(() => window.__barquill.state.running, null, { timeout: 15000 }).catch(() => {}); check(await p.evaluate(() => window.__barquill.state.running), 'computer: then the webcam starts'); await browser.close(); }
+  for (const [w, h] of [[380, 600], [900, 480]]) {
+    const browser = await chromium.launch({ executablePath: chrome, args }), p = await browser.newPage({ viewport: { width: w, height: h } }); // a narrow computer window, not a phone
+    await p.goto(url); await ready(p); await p.click('#webcam'); await p.waitForFunction(() => window.__barquill.state.running, null, { timeout: 10000 }).catch(() => {});
+    await p.evaluate(() => { document.querySelector('#camWrap').hidden = false; document.querySelector('#cam').append(new Option('Integrated Webcam HD'), new Option('USB camera')); document.querySelector('#zoomWrap').hidden = false; });
+    await p.setInputFiles('#file', 'tests/fixtures/test-sheet.png'); await p.waitForFunction(() => !document.querySelector('#card').hidden, null, { timeout: 30000 }).catch(() => {}); await p.waitForTimeout(300);
+    const bad = await p.evaluate(() => { const ids = ['stopWebcam', 'camWrap', 'zoomWrap', 'photo', 'card'], b = (i) => document.getElementById(i).getBoundingClientRect(), out = []; for (const i of ids) { const r = b(i); if (r.width < 40 || r.height < 40) out.push(i + ' squashed'); if (r.right > innerWidth + 1) out.push(i + ' off screen'); for (const j of ids) { const q = b(j); if (i < j && r.left < q.right && r.right > q.left && r.top < q.bottom && r.bottom > q.top) out.push(i + ' over ' + j); } } const s = document.getElementById('stopWebcam'); if (s.scrollHeight > s.clientHeight + 1 || s.getBoundingClientRect().height > 53) out.push('label wraps'); return out; });
+    check(!bad.length, `computer ${w}×${h}: webcam controls fit, nothing overlaps ${bad.join(', ')}`); await p.screenshot({ path: `tests/ui/out/webcam-${w}x${h}.png` }); await browser.close();
+  }
+}
+{ // 2h. History, Create and contact files: the fixes from the December review
+  const browser = await chromium.launch({ executablePath: chrome }), ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: 'Australia/Sydney' }), p = await ctx.newPage(), problems = [];
+  p.on('pageerror', (e) => problems.push(e.message));
+  await p.clock.setFixedTime(new Date('2026-12-21T22:30:00Z')); // 9:30 in the morning on 22 December in Sydney, still the 21st in UTC
+  await p.addInitScript(() => { window.__TAURI__ = { core: { invoke: async (cmd, bytes, o) => { if (cmd !== 'save_file') return null; window.savedNames = [...(window.savedNames || []), decodeURIComponent(o.headers['x-file-name'])]; window.savedText = new TextDecoder().decode(bytes); if (window.slowSave) await new Promise((r) => { window.finishSave = r; }); return 'C:\\test\\' + decodeURIComponent(o.headers['x-file-name']); } } }; });
+  await p.goto(url); await ready(p);
+  const add = (text, format = 'QRCode') => p.evaluate(([t, f]) => window.__barquill.app.history.add({ text: t, format: f, source: 'Photo' }), [text, format]);
+  for (const t of ['WIFI:S:One;T:WPA;P:password1;;', 'WIFI:S:Two;T:WPA;P:password2;;', 'https://a.example.com/', 'https://b.example.com/']) await add(t);
+  await p.click('#to-history'); await p.click('#chooseStart');
+  await p.click('#historyList .item-open:has-text("a.example.com")'); await p.click('#historyList .item-open:has-text("b.example.com")');
+  await p.click('#filters button:has-text("Wi-Fi")'); await p.click('#chooseAll');
+  const chosen = await p.evaluate(() => document.querySelectorAll('#historyList [aria-pressed=true]').length), count = await p.textContent('#chooseCount');
+  check(chosen === 2 && count === '4 chosen, 2 not shown here', `history: All chooses the codes shown, and says how many chosen are hidden (${chosen}; ${count})`);
+  await p.click('#chooseAll'); check(await p.textContent('#chooseCount') === '2 chosen, 2 not shown here', 'history: All again unchooses only the codes shown: ' + await p.textContent('#chooseCount'));
+  await p.click('#chooseCancel'); await p.click('#filters button:has-text("All")');
+  { const b = await p.$('#historyList .item-open'), r = await b.boundingBox(); await p.mouse.move(r.x + 40, r.y + 20); await p.mouse.down({ button: 'right' }); await p.waitForTimeout(800); await p.mouse.up({ button: 'right' }); check(await p.isHidden('#chooseBar'), 'history: holding the right mouse button does not start choosing'); }
+  // A note typed and then Star tapped without leaving the box (as in Safari)
+  await p.click('#historyList .item-open:has-text("a.example.com")'); await p.fill('#noteText', 'kept note');
+  await p.evaluate(() => [...document.querySelectorAll('#detailBody button')].find((b) => /Star/.test(b.textContent)).click());
+  check(await p.evaluate(() => window.__barquill.app.history.items.find((x) => x.text.includes('a.example.com')).note) === 'kept note' && await p.inputValue('#noteText') === 'kept note', 'history: a note being typed is kept when Star is tapped');
+  // A picture pasted while the details are open
+  await p.evaluate(() => { const d = new DataTransfer(); d.items.add(new File([new Uint8Array(8)], 'x.png', { type: 'image/png' })); document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true })); }); await p.waitForTimeout(300);
+  check(await p.evaluate(() => !document.querySelector('#detail').open && !document.querySelector('#scan').hidden), 'paste with the details open: they close and Scan shows');
+  // A MECARD contact saved as a contact file keeps every field
+  await add('MECARD:N:Sample,Robin;ORG:Example Pty Ltd;TITLE:Engineer;TEL:0491570156;EMAIL:robin@example.com;URL:https://example.com;ADR:1 Test St, Sampletown;BDAY:19900101;NOTE:Met at the expo\\, Hall 2;;');
+  await p.click('#to-history'); await p.click('#historyList .item-open >> nth=0'); await p.click('#detailBody button:has-text("Save contact file")'); await p.waitForTimeout(300);
+  const vcf = await p.evaluate(() => window.savedText || '');
+  check(['N:Sample;Robin;;;', 'FN:Robin Sample', 'ORG:Example Pty Ltd', 'TITLE:Engineer', 'TEL:0491570156', 'EMAIL:robin@example.com', 'URL:https://example.com', 'ADR:;;1 Test St\\, Sampletown;;;;', 'BDAY:19900101', 'NOTE:Met at the expo\\, Hall 2'].every((l) => vcf.split('\r\n').includes(l)), 'contact file from a MECARD keeps every field: ' + JSON.stringify(vcf));
+  await p.evaluate(() => document.querySelector('#detailClose').click());
+  // File names use the date here, not in UTC
+  await p.click('#to-settings'); await p.click('#backup'); await p.waitForTimeout(300);
+  check((await p.evaluate(() => window.savedNames.at(-1))) === 'barquill-backup-2026-12-22.json', 'backup file named with the local date: ' + await p.evaluate(() => window.savedNames.at(-1)));
+  // Create: the code saved is the one on screen when Save was pressed, even if the form changes meanwhile
+  await p.click('#to-create'); await p.click('#kinds button:has-text("Link")'); await p.fill('#fields [name=url]', 'example.com/first');
+  await p.waitForFunction(() => !document.querySelector('#output').hidden, null, { timeout: 15000 });
+  await p.evaluate(() => { window.slowSave = true; }); await p.click('#savePng'); await p.waitForFunction(() => window.finishSave, null, { timeout: 10000 });
+  await p.fill('#fields [name=url]', 'example.com/second'); await p.waitForTimeout(400); await p.evaluate(() => { window.slowSave = false; window.finishSave(); }); await p.waitForTimeout(300);
+  check(await p.evaluate(() => window.__barquill.app.history.items[0].text) === 'https://example.com/first', 'create: the code saved goes to History, not the edited one: ' + await p.evaluate(() => window.__barquill.app.history.items[0].text));
+  // Create: ticking All day and changing Wi-Fi security keep the keyboard in place
+  await p.click('#kinds button:has-text("Event")'); await p.focus('#fields [name=allDay]'); await p.keyboard.press('Space');
+  const a = await p.evaluate(() => document.activeElement.name);
+  await p.click('#kinds button:has-text("Wi-Fi")'); await p.selectOption('#fields [name=security]', 'nopass'); const b = await p.evaluate(() => document.activeElement.name);
+  check(a === 'allDay' && b === 'security', `create: focus stays put when the form is redrawn (${a}, ${b})`);
+  check(!problems.length, 'no page errors ' + problems.join(' | ')); await browser.close();
+}
+{ // 2c. A phone has no Stop webcam button
+  const { browser, p } = await open([], { width: 412, height: 883 });
+  check(await p.evaluate(() => document.getElementById('stopWebcam').hidden), 'phone: no Stop webcam button'); await browser.close();
+}
 { // 3. Camera choice, torch and haptics, on an imitation of the Galaxy S24 Ultra's cameras
   const browser = await chromium.launch({ executablePath: chrome });
   const p = await browser.newPage({ viewport: { width: 412, height: 883 }, isMobile: true, hasTouch: true });

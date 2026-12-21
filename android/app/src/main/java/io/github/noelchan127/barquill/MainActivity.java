@@ -155,10 +155,14 @@ public class MainActivity extends ComponentActivity {
             Uri u;
             synchronized (opened) { u = opened.get(Integer.parseInt(path)); }
             // Only content the sharing app offers, never a path into this app's own files.
-            if (!"content".equals(u.getScheme())) return null;
+            if (u == null || !"content".equals(u.getScheme())) return notFound();
             String type = getContentResolver().getType(u);
             return new WebResourceResponse(type == null ? "application/octet-stream" : type, null, getContentResolver().openInputStream(u));
-        } catch (Exception e) { return null; }
+        } catch (Exception e) { return notFound(); }
+    }
+    // An answer of its own, so the WebView does not try the address elsewhere.
+    private static WebResourceResponse notFound() {
+        return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, new java.io.ByteArrayInputStream(new byte[0]));
     }
 
     @Override

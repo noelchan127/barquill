@@ -1,5 +1,5 @@
 // The History screen: search, filters, choosing several, and one code's details.
-import { $, el, icon, button, toast, buzz, copy, saveFile } from './ui.js';
+import { $, el, icon, button, toast, buzz, copy, saveFile, today } from './ui.js';
 import { info, body, actions, formatName, when, usefulText } from './result.js';
 import { spreadsheet } from './xlsx.js';
 
@@ -29,7 +29,7 @@ export function render() {
   $('historyMore').hidden = list.length <= limit;
   const empty = $('historyEmpty'); empty.hidden = !!list.length; empty.textContent = all.length ? 'Nothing matches. Try another word or filter.' : 'Codes you scan are kept here, on this device only.';
   $('chooseBar').hidden = !choosing; $('chooseStart').hidden = !!choosing || !all.length;
-  if (choosing) { const n = choosing.size; $('chooseCount').textContent = n ? `${n} chosen` : 'Tap codes to choose them'; for (const id of ['chooseCopy', 'chooseExport', 'chooseDelete']) $(id).disabled = !n; }
+  if (choosing) { const n = choosing.size, shown = new Set(list.map((x) => x.id)), hidden = [...choosing].filter((id) => !shown.has(id)).length; $('chooseCount').textContent = n ? `${n} chosen` + (hidden ? `, ${hidden} not shown here` : '') : 'Tap codes to choose them'; for (const id of ['chooseCopy', 'chooseExport', 'chooseDelete']) $(id).disabled = !n; }
 }
 function row(x) {
   const i = info(x), li = el('li', 'item'), b = el('button', 'item-open'), words2 = el('span', 'item-words'), on = choosing && choosing.has(x.id);
@@ -39,18 +39,20 @@ function row(x) {
   b.append(icon(choosing ? (on ? 'checked' : 'circle') : ICONS[i.kind] || 'text'), words2); b.type = 'button';
   if (choosing) b.setAttribute('aria-pressed', String(!!on));
   b.onclick = () => { if (choosing) { if (on) choosing.delete(x.id); else choosing.add(x.id); render(); } else show(x); };
-  let hold; b.onpointerdown = () => { if (!choosing) hold = setTimeout(() => { choosing = new Set([x.id]); hold = 0; buzz('tap'); render(); }, 550); }; b.onpointerup = b.onpointerleave = b.onpointercancel = () => clearTimeout(hold); b.oncontextmenu = (e) => e.preventDefault();
+  let hold; b.onpointerdown = (e) => { if (!choosing && e.button === 0) hold = setTimeout(() => { choosing = new Set([x.id]); hold = 0; buzz('tap'); render(); }, 550); }; b.onpointerup = b.onpointerleave = b.onpointercancel = () => clearTimeout(hold); b.oncontextmenu = (e) => e.preventDefault();
   li.append(b);
   if (!choosing) { const s = button('', () => app.history.update(x.id, { fav: !x.fav }), 'star', x.fav ? 'starred' : 'star'); s.setAttribute('aria-label', x.fav ? 'Remove star' : 'Star'); s.setAttribute('aria-pressed', String(x.fav)); li.append(s); }
   return li;
 }
 
 export function show(x) {
+  // Save a note being typed before redrawing (Safari does not leave the box when a button is tapped), then show the latest copy.
+  const old = $('noteText'); if (old && $('detail').open) old.onchange(); x = app.history.items.find((i) => i.id === x.id) || x;
   const d = $('detail'), note = el('textarea'); note.id = 'noteText'; note.rows = 2; note.maxLength = 5000; note.placeholder = 'For example, where you scanned it'; note.value = x.note;
-  note.onchange = () => app.history.update(x.id, { note: note.value.trim() });
+  note.onchange = () => { const v = note.value.trim(), now = app.history.items.find((i) => i.id === x.id); if (now && v !== (now.note || '')) app.history.update(x.id, { note: v }); };
   const label = el('label', 'field'); label.append(el('span', '', 'Note'), note);
   const facts = el('p', 'small', `${formatName(x.format)}. ${x.source === 'Created' ? 'Created' : x.source === 'Photo' ? 'Scanned from a picture' : 'Scanned'} ${when(x.at)}.${x.times > 1 ? ` ${x.times} times in all, first ${when(x.first)}.` : ''}`);
-  const more = el('div', 'acts'), star = button(x.fav ? 'Remove star' : 'Star', () => { app.history.update(x.id, { fav: !x.fav }); show(app.history.items.find((i) => i.id === x.id)); }, 'btn', x.fav ? 'starred' : 'star');
+  const more = el('div', 'acts'), star = button(x.fav ? 'Remove star' : 'Star', () => { app.history.update(x.id, { fav: !x.fav }); show(x); }, 'btn', x.fav ? 'starred' : 'star');
   more.append(star, button('Make this code', () => { close(); app.create(x); }, 'btn', 'create'), button('Delete', () => { close(); remove([x.id]); }, 'btn danger', 'bin'));
   $('detailBody').replaceChildren(body(x, () => show(x)), facts, actions(x), label, more);
   if (!d.open) { d.showModal(); $('detailBody').scrollTop = 0; }
@@ -63,14 +65,15 @@ export async function exportSheet(items) {
   if (!items.length) { toast('There is nothing to export yet'); return; }
   const rows = [['Last scanned', 'First scanned', 'Times', 'What it is', 'Title', 'Content', 'Code type', 'Note', 'Starred', 'From']];
   for (const x of items) { const i = info(x); rows.push([new Date(x.at), new Date(x.first), x.times, i.label + (x.unsure ? ' (may be misread)' : ''), i.title, x.text, formatName(x.format), x.note, x.fav ? 'Yes' : '', x.source === 'Photo' ? 'Picture' : x.source]); }
-  await saveFile(`barquill-codes-${new Date().toISOString().slice(0, 10)}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', spreadsheet('Codes', rows, [17, 17, 8, 22, 36, 48, 13, 30, 9, 10]));
+  await saveFile(`barquill-codes-${today()}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', spreadsheet('Codes', rows, [17, 17, 8, 22, 36, 48, 13, 30, 9, 10]));
 }
 export function setUp(shared) {
   app = shared;
   $('search').oninput = () => { words = $('search').value; limit = 80; render(); };
   $('historyMore').onclick = () => { limit += 200; render(); };
   $('chooseStart').onclick = () => { choosing = new Set(); render(); }; $('chooseCancel').onclick = () => { choosing = null; render(); };
-  $('chooseAll').onclick = () => { const l = selected(); choosing = choosing.size === l.length ? new Set() : new Set(l.map((x) => x.id)); render(); };
+  // All: choose every code shown here, or, if they all are already, unchoose just those. Choices hidden by a filter stay.
+  $('chooseAll').onclick = () => { const l = selected(), every = l.length && l.every((x) => choosing.has(x.id)); for (const x of l) every ? choosing.delete(x.id) : choosing.add(x.id); render(); };
   const chosen = () => app.history.items.filter((x) => choosing.has(x.id));
   $('chooseCopy').onclick = () => copy(chosen().map(usefulText).join('\n'), chosen().some((x) => /wifi|otp/.test(info(x).kind))); $('chooseExport').onclick = () => exportSheet(chosen());
   $('chooseDelete').onclick = () => { const ids = [...choosing]; choosing = null; remove(ids); render(); };
