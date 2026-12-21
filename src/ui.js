@@ -45,6 +45,17 @@ export async function shareImage(name, blob) {
   toast('Sharing pictures is not possible here. Save it instead.'); return false;
 }
 
+// Today's date on this device (not in UTC, which is still yesterday in the morning in Australia), for file names.
+export const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+// A contact file from a contact that was not one already (MECARD and the like), with every field it had.
+const vEsc = (s) => String(s).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/[,;]/g, (c) => '\\' + c);
+export function vcard(a) {
+  const name = (a.name || '').trim(), cut = name.lastIndexOf(' '), family = cut > 0 ? name.slice(cut + 1) : name, given = cut > 0 ? name.slice(0, cut) : '';
+  return ['BEGIN:VCARD', 'VERSION:3.0', `N:${vEsc(family)};${vEsc(given)};;;`, `FN:${vEsc(name || a.company || (a.phones || [])[0] || (a.emails || [])[0] || '')}`,
+    ...(a.company ? ['ORG:' + vEsc(a.company)] : []), ...(a.job ? ['TITLE:' + vEsc(a.job)] : []),
+    ...(a.phones || []).map((p) => 'TEL:' + vEsc(p)), ...(a.emails || []).map((m) => 'EMAIL:' + vEsc(m)), ...(a.sites || []).map((u) => 'URL:' + String(u).replace(/\s+/g, '')),
+    ...(a.address ? [`ADR:;;${vEsc(a.address)};;;;`] : []), ...(a.birthday ? ['BDAY:' + vEsc(a.birthday)] : []), ...(a.note ? ['NOTE:' + vEsc(a.note)] : []), 'END:VCARD', ''].join('\r\n');
+}
 // Hands over to another app, which always shows its own screen first; nothing is sent, dialled or saved from here.
 export function act(a, text) {
   if (host && host.act) { host.act(JSON.stringify(a)); return; }
@@ -54,7 +65,7 @@ export function act(a, text) {
   else if (a.type === 'phone') go('tel:' + a.number.replace(/[^\d+*#,;]/g, ''));
   else if (a.type === 'sms') go(`sms:${a.number.replace(/[^\d+]/g, '')}?body=${e(a.body || '')}`);
   else if (a.type === 'place') go(`https://www.openstreetmap.org/?mlat=${a.lat}&mlon=${a.lon}#map=17/${a.lat}/${a.lon}`);
-  else if (a.type === 'contact') saveFile('contact.vcf', 'text/vcard', /^begin:vcard/i.test(text.trim()) ? text : ['BEGIN:VCARD', 'VERSION:3.0', `N:${a.name || ''};;;;`, `FN:${a.name || a.company || ''}`, ...a.phones.map((p) => 'TEL:' + p), ...a.emails.map((m) => 'EMAIL:' + m), 'END:VCARD', ''].join('\r\n'));
+  else if (a.type === 'contact') saveFile('contact.vcf', 'text/vcard', /^begin:vcard/i.test(text.trim()) ? text : vcard(a));
   else if (a.type === 'event') saveFile('event.ics', 'text/calendar', /^begin:vcalendar/i.test(text.trim()) ? text : `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Barquill//EN\r\n${text.trim()}\r\nEND:VCALENDAR\r\n`);
 }
 // What the main button says where there is no phone to hand over to.

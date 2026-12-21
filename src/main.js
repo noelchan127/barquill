@@ -1,5 +1,5 @@
 /* Barquill. Copyright (C) 2026 Noel Chan. GNU GPL v3 or later; see LICENSE. */
-import { $, act, buzz, copy, desk, host, load, native, save, saveFile, toast } from './ui.js';
+import { $, act, buzz, copy, desk, host, load, native, save, saveFile, toast, today } from './ui.js';
 import { History, database } from './store.js';
 import * as scan from './scan.js';
 import * as historyView from './history-view.js';
@@ -41,7 +41,7 @@ function settings() {
 $('themeChoice').onchange = () => { save('bq-theme', $('themeChoice').value); theme(); };
 $('saveCodes').onchange = () => { save('bq-save', $('saveCodes').checked ? 'yes' : 'no'); toast($('saveCodes').checked ? 'New codes will be saved' : 'New codes will not be saved'); };
 $('saveAgain').onclick = () => { save('bq-save', 'yes'); historyView.render(); toast('New codes will be saved'); };
-$('backup').onclick = () => { if (!app.history.items.length) { toast('There is nothing to back up yet'); return; } saveFile(`barquill-backup-${new Date().toISOString().slice(0, 10)}.json`, 'application/json', app.history.backup()); };
+$('backup').onclick = () => { if (!app.history.items.length) { toast('There is nothing to back up yet'); return; } saveFile(`barquill-backup-${today()}.json`, 'application/json', app.history.backup()); };
 $('restore').onclick = () => $('restoreFile').click();
 $('restoreFile').onchange = async () => { const f = $('restoreFile').files[0]; $('restoreFile').value = ''; if (!f) return; try { const r = app.history.restore(await f.text()); settings(); toast(r.added ? `${r.added} ${r.added === 1 ? 'code' : 'codes'} added from the backup` : 'Everything in that backup is already here'); } catch (e) { toast(e.message); } };
 $('exportAll').onclick = () => historyView.exportSheet(app.history.items);
@@ -54,7 +54,12 @@ for (const a of document.querySelectorAll('.links a')) a.onclick = (e) => { e.pr
 
 // ---------------------------------------------------------------- pictures from elsewhere
 const pictures = (list) => [...(list || [])].filter((f) => f.type.startsWith('image/'));
-async function take(files) { if (!files.length) return; go('scan'); await ready; await scan.scanPictures(files); }
+async function take(files) {
+  if (!files.length) return;
+  if ($('clearAsk').open) $('clearAsk').close(); historyView.close(); // nothing left open over the Scan screen
+  go('scan'); try { await ready; } catch { toast('The scanner could not start on this device.'); return; }
+  await scan.scanPictures(files);
+}
 document.addEventListener('paste', (e) => { const p = pictures(e.clipboardData.files); if (p.length) { e.preventDefault(); take(p); } });
 let over = 0; const drop = (on) => { $('dropHint').hidden = !on; };
 addEventListener('dragenter', (e) => { if ([...e.dataTransfer.types].includes('Files')) { over++; drop(true); } }); addEventListener('dragleave', () => { over = Math.max(0, over - 1); if (!over) drop(false); });
@@ -66,7 +71,7 @@ window.__opened = async () => { const files = []; for (const u of JSON.parse(hos
 scan.setUp(app); historyView.setUp(app); create.setUp(app); theme();
 const ready = scan.startEngine();
 go('scan');
-ready.then(() => { if (screen === 'scan') scan.enter(); else if (screen === 'create') create.enter(); if (host && host.takeOpened) window.__opened(); }, (e) => { scan.state.error = String(e.message || e); scan.state.failed = true; $('desk').hidden = true; $('msgText').textContent = 'The scanner could not start on this device. ' + scan.state.error; $('msg').hidden = false; });
+ready.then(() => { if (screen === 'scan') scan.enter(); else if (screen === 'create') create.enter(); if (host && host.takeOpened) window.__opened(); }, (e) => { scan.state.error = String(e.message || e); scan.state.failed = true; document.documentElement.classList.add('failed'); $('desk').hidden = true; $('msgText').textContent = 'The scanner could not start on this device. ' + scan.state.error; $('msg').hidden = false; });
 app.history.changed = () => { if (screen === 'history') historyView.render(); };
 (async () => {
   try { app.history.db = await database(); await app.history.load(); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { app.history.problem = String((e && e.message) || e); app.history.changed(); }

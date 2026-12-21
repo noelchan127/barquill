@@ -39,14 +39,17 @@ async function boot() {
 // A phone goes straight to the camera. A computer starts with pictures and the screen, and uses a webcam only when asked.
 // The Windows app counts as a computer even on a touch screen, where it would otherwise get no Paste or Scan the screen.
 const computer = !native && (!!desk || matchMedia('(pointer: fine)').matches);
+document.documentElement.classList.toggle('computer', computer);
 export function enter() {
   state.wanted = native || !computer || state.webcam;
   if (native && state.native && state.native.state === 'denied') { cameraChanged(); return; } // ask again only when asked to
-  if (state.wanted && state.engine) startCamera(); else idle();
+  if (state.wanted && state.engine) startCamera(); else if (state.wanted) { $('desk').hidden = true; if (!state.failed) message('Getting ready…'); } else idle();
 }
 export function leave() { state.wanted = false; starting++; stopCamera(); }
 function idle() { $('desk').hidden = !computer || state.webcam || !!state.failed; if (computer && !state.webcam && !state.failed) message(''); }
 // On a computer the webcam is only one way in: turning it off goes back to pictures, pasting and the screen.
+// Named "Back" when there is no picture to stop (refused, failed, unplugged).
+function backLabel(back) { $('stopText').textContent = back ? 'Back' : 'Stop'; $('stopMore').hidden = back; }
 function stopWebcam() { state.webcam = state.wanted = false; starting++; stopCamera(); idle(); if (!$('desk').hidden) $('webcam').focus(); }
 function message(text, canStart) { $('msgText').textContent = text; $('start').hidden = !canStart; $('msg').hidden = !text; }
 function setRunning(on) { state.running = on; $('stage').setAttribute('aria-label', on ? 'Camera on, looking for codes' : 'Camera off'); }
@@ -90,12 +93,13 @@ async function startCamera(deviceId) {
   $('desk').hidden = true;
   if (native) { host.startCamera(); cameraChanged(); return; }
   const turn = ++starting;
-  stopCamera(); message('Starting the camera…');
+  stopCamera(); message('Starting the camera…'); backLabel(false);
   try {
     if (!navigator.mediaDevices) throw Object.assign(new Error('no camera support'), { name: 'NotFoundError' });
     const stream = await openCamera(deviceId);
     if (turn !== starting || document.hidden) { stream.getTracks().forEach((t) => t.stop()); return; }
     state.stream = stream; state.track = stream.getVideoTracks()[0];
+    state.track.onended = () => { if (turn === starting) lost(); }; // unplugged, or taken by another app
     video.srcObject = stream; await video.play(); if (turn !== starting) return; save('bq-camera-id', state.track.getSettings().deviceId || '');
     state.caps = {}; setUpControls(); await listCameras(); if (turn !== starting) return; // stopped or left meanwhile
     message(''); setRunning(true); state.error = ''; state.ms = []; state.frames = 0; state.since = performance.now();
@@ -105,9 +109,16 @@ async function startCamera(deviceId) {
     if (caps.focusMode && caps.focusMode.includes('continuous')) state.track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
   } catch (e) {
     if (turn !== starting) return;
-    state.error = `${e.name}: ${e.message}`; state.webcam = false; if (computer) state.wanted = false; // no retry by itself when the window comes back
+    state.error = `${e.name}: ${e.message}`; state.webcam = false; if (computer) state.wanted = false; backLabel(true); // no retry by itself when the window comes back
     message({ NotAllowedError: 'Barquill may not use the camera. Allow it to scan live, or scan a picture instead.', NotFoundError: 'No camera found. You can still scan a picture.', NotReadableError: 'Another app is using the camera. Close it and try again.' }[e.name] || 'The camera could not start. Try again, or scan a picture instead.', true);
   }
+}
+
+// The camera went away while in use: say so, and offer to start again (or, on a computer, to go back).
+function lost() {
+  starting++; stopCamera(); state.error = 'Camera stopped: unplugged or taken by another app';
+  if (computer) { state.webcam = state.wanted = false; backLabel(true); }
+  message('The camera stopped. It may have been unplugged or taken by another app. Try again, or scan a picture instead.', true);
 }
 
 // ---------------------------------------------------------------- Android: the shell holds the truth, this shows it
@@ -287,6 +298,7 @@ async function openPicture(f) {
   } finally { URL.revokeObjectURL(url); image.src = ''; }
 }
 export async function scanPictures(files) {
+  if (state.failed) { toast('The scanner could not start on this device.'); return 0; }
   let count = 0; toast('Reading the picture…');
   for (const f of files) {
     try {
@@ -304,7 +316,7 @@ async function scanScreen() {
     stream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'monitor' }, audio: false });
     const v = el('video'); v.muted = true; v.srcObject = stream; await v.play(); await new Promise((r) => setTimeout(r, 500));
     const bitmap = await createImageBitmap(v); stream.getTracks().forEach((t) => t.stop()); await scanPictures([bitmap]);
-  } catch (e) { if (stream) stream.getTracks().forEach((t) => t.stop()); if (e.name !== 'NotAllowedError') toast('The screen could not be read. Take a screenshot and paste it here instead.'); }
+  } catch (e) { if (stream) stream.getTracks().forEach((t) => t.stop()); if (e.name !== 'NotAllowedError' && !(e.name === 'AbortError' && /firefox/i.test(navigator.userAgent))) toast('The screen could not be read. Take a screenshot and paste it here instead.'); }
 }
 async function pasteButton() {
   try {
@@ -320,6 +332,9 @@ export function setUp(shared) {
   $('photo').onclick = $('openPicture').onclick = () => $('file').click();
   $('file').onchange = async () => { const files = [...$('file').files]; $('file').value = ''; if (files.length) await scanPictures(files); };
   $('webcam').onclick = () => { state.webcam = true; enter(); }; $('stopWebcam').onclick = stopWebcam; $('stopWebcam').hidden = !computer; $('paste').onclick = pasteButton; $('screen').onclick = scanScreen; $('screen').hidden = !(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+  if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) $('pasteKey').textContent = '⌘V';
+  // Escape closes the card first, then turns off the webcam.
+  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || e.defaultPrevented || $('scan').hidden || document.querySelector('dialog[open]')) return; if (closeCard()) e.preventDefault(); else if (computer && !$('stopWebcam').hidden && $('desk').hidden && !state.failed) { e.preventDefault(); stopWebcam(); } });
   $('cardClose').onclick = closeCard; $('cardMore').onclick = () => { whole = !whole; showCard(); };
   if (native) { window.__cameraChanged = () => { if (state.wanted) cameraChanged(); }; nativeGestures(); } else document.addEventListener('visibilitychange', () => { if (!state.wanted) return; if (document.hidden) { starting++; stopCamera(); } else if (state.engine) startCamera(); });
 }
