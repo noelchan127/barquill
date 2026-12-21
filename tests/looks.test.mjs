@@ -43,4 +43,9 @@ test('no wrong reads from blurred, tilted barcodes', async () => {
   assert.deepEqual(wrong, []); assert.ok(right > 110, `${right} of 240 read`);
 });
 test('Code 39 is read as printed', async () => { for (const text of ['P79802', 'PART+A1', '50%OFF']) assert.deepEqual((await look(await picture(text, 'Code39', 2.5, 0, 40))).map((c) => c.text).filter((t, i, a) => a.indexOf(t) === i), [text]); });
+test('sharp barcodes are read however large they are in the picture', async () => {
+  for (const [text, format, bars] of [['9300000000019', 'EAN13', 95], ['96385074', 'EAN8', 67], ['BQ-42', 'Code128', 90], ['PART-39', 'Code39', 144], ['A123456B', 'Codabar', 90], ['19300000000016', 'ITF', 135]]) for (const px of [3, 4.6, 6.1, 8, 11]) {
+    if (px * bars > 1300) continue; const got = await codesIn(await picture(text, format, px, 0, 40, 0, Math.ceil(px * bars) + 160), same, LIVE, false); assert.ok(got.some((c) => c.text === text && c.checked === 'yes'), `${format} at ${px} pixels a bar`);
+  }
+});
 test('pictures without bars give nothing to straighten', () => { const d = new Uint8ClampedArray(400 * 400 * 4).fill(200); assert.deepEqual(barAngles({ data: d, width: 400, height: 400 }), []); });
