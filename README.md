@@ -19,6 +19,7 @@ A QR code and barcode reader and generator that works entirely on your own devic
 - Barcodes are checked a second time against the picture, to avoid showing a wrong number
 - Recognises links, Wi-Fi, contacts, calendar events, email, phone numbers, messages and locations. The full link is always shown, and nothing opens by itself
 - On Android: every back camera, zoom, torch and tap to focus
+- On a computer: paste or drop a picture, scan the screen, or switch the webcam on and off
 
 ## History
 
