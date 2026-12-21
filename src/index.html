@@ -84,6 +84,7 @@ input[type=range]{accent-color:var(--ink);min-height:44px}
 #controls>*{pointer-events:auto}
 .round{width:52px;height:52px;border-radius:50%;border:0;background:rgba(16,19,28,.6);color:#fff;display:grid;place-items:center}
 .round[aria-pressed=true]{background:#ffd54a;color:#171a23}
+.pill{height:52px;border-radius:26px;padding:0 18px 0 14px;border:0;background:rgba(16,19,28,.6);color:#fff;display:inline-flex;align-items:center;gap:8px;font:inherit}
 .round .rays{display:none}
 .round[aria-pressed=true] .rays{display:inline}
 #photo{margin-left:auto}
@@ -215,6 +216,7 @@ nav .mark svg{width:44px;height:44px;stroke:none;fill:currentColor}
   <div id="msg"><span id="msgText">Getting ready…</span><button class="btn primary" id="start" hidden>Start the camera</button></div>
   <div id="hud">
     <div id="controls">
+      <button class="pill" id="stopWebcam" title="Turn off the webcam and go back to pictures and the screen" hidden><svg aria-hidden="true"><use href="#i-close"/></svg>Stop webcam</button>
       <button class="round" id="torch" aria-label="Torch" title="Torch" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7h9v2.5l-2.5 3V21h-4v-8.5l-2.5-3zM12 14.5v2"/><path class="rays" d="M12 1.5v2.5M6.500 2.500l1.300 2M17.500 2.500l-1.300 2"/></svg></button>
       <label id="camWrap" hidden><select id="cam" aria-label="Camera"></select></label>
       <div id="zoomWrap" hidden><input type="range" id="zoom" aria-label="Zoom"><span id="zoomVal"></span></div>

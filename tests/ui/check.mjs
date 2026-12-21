@@ -51,6 +51,25 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   check(!problems.length, 'no page errors ' + problems.join(' | ')); check(!network.length, 'no network requests ' + network.join(' '));
   await browser.close();
 }
+{ // 2b. Computer: the webcam is used only when asked, and turning it off goes back to pictures, pasting and the screen
+  const { browser, p, problems, network } = await open(['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${path.resolve(camera)}`], { width: 1280, height: 900 });
+  const shown = (id) => p.evaluate((i) => { const e = document.getElementById(i); return !e.hidden && e.getClientRects().length > 0; }, id);
+  check(await shown('desk') && !(await p.evaluate(() => window.__barquill.state.stream)), 'computer: starts with pictures and the screen, webcam off');
+  await p.click('#webcam'); await p.waitForFunction(() => window.__barquill.state.running, null, { timeout: 10000 }).catch(() => {});
+  check(await p.evaluate(() => window.__barquill.state.running) && !(await shown('desk')) && await shown('stopWebcam'), 'computer: webcam on, with a way back');
+  await p.screenshot({ path: 'tests/ui/out/webcam.png' });
+  await p.click('#stopWebcam'); await p.waitForTimeout(300);
+  check(await shown('desk') && await shown('paste') && await p.evaluate(() => !window.__barquill.state.stream && !window.__barquill.state.running), 'computer: stop webcam goes back to Paste and Scan the screen, camera off');
+  await p.click('#to-history'); await p.click('#to-scan'); await p.waitForTimeout(500);
+  check(await shown('desk') && await p.evaluate(() => !window.__barquill.state.stream), 'computer: webcam stays off after changing screens');
+  await p.click('#webcam'); await p.waitForFunction(() => window.__barquill.state.running, null, { timeout: 10000 }).catch(() => {}); check(await p.evaluate(() => window.__barquill.state.running), 'computer: webcam can be turned on again');
+  check(!problems.length, 'no page errors ' + problems.join(' | ')); check(!network.length, 'no network requests ' + network.join(' '));
+  await browser.close();
+}
+{ // 2c. A phone has no Stop webcam button
+  const { browser, p } = await open([], { width: 412, height: 883 });
+  check(await p.evaluate(() => document.getElementById('stopWebcam').hidden), 'phone: no Stop webcam button'); await browser.close();
+}
 { // 3. Camera choice, torch and haptics, on an imitation of the Galaxy S24 Ultra's cameras
   const browser = await chromium.launch({ executablePath: chrome });
   const p = await browser.newPage({ viewport: { width: 412, height: 883 }, isMobile: true, hasTouch: true });

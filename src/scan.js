@@ -45,6 +45,8 @@ export function enter() {
 }
 export function leave() { state.wanted = false; starting++; stopCamera(); }
 function idle() { $('desk').hidden = !computer || state.webcam; if (computer && !state.webcam) message(''); }
+// On a computer the webcam is only one way in: turning it off goes back to pictures, pasting and the screen.
+function stopWebcam() { state.webcam = state.wanted = false; starting++; stopCamera(); idle(); }
 function message(text, canStart) { $('msgText').textContent = text; $('start').hidden = !canStart; $('msg').hidden = !text; }
 function setRunning(on) { state.running = on; $('stage').setAttribute('aria-label', on ? 'Camera on, looking for codes' : 'Camera off'); }
 function stopCamera() {
@@ -316,7 +318,7 @@ export function setUp(shared) {
   $('cam').onchange = () => { const c = state.cameraInfo.find((x) => x.deviceId === $('cam').value); if (c) save('bq-camera', c.label); startCamera($('cam').value); };
   $('photo').onclick = $('openPicture').onclick = () => $('file').click();
   $('file').onchange = async () => { const files = [...$('file').files]; $('file').value = ''; if (files.length) await scanPictures(files); };
-  $('webcam').onclick = () => { state.webcam = true; enter(); }; $('paste').onclick = pasteButton; $('screen').onclick = scanScreen; $('screen').hidden = !(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+  $('webcam').onclick = () => { state.webcam = true; enter(); }; $('stopWebcam').onclick = stopWebcam; $('stopWebcam').hidden = !computer; $('paste').onclick = pasteButton; $('screen').onclick = scanScreen; $('screen').hidden = !(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
   $('cardClose').onclick = closeCard; $('cardMore').onclick = () => { whole = !whole; showCard(); };
   if (native) { window.__cameraChanged = () => { if (state.wanted) cameraChanged(); }; nativeGestures(); } else document.addEventListener('visibilitychange', () => { if (!state.wanted) return; if (document.hidden) { starting++; stopCamera(); } else if (state.engine) startCamera(); });
 }
