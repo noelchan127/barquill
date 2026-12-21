@@ -66,7 +66,7 @@ window.__opened = async () => { const files = []; for (const u of JSON.parse(hos
 scan.setUp(app); historyView.setUp(app); create.setUp(app); theme();
 const ready = scan.startEngine();
 go('scan');
-ready.then(() => { if (screen === 'scan') scan.enter(); else if (screen === 'create') create.enter(); if (host && host.takeOpened) window.__opened(); }, (e) => { scan.state.error = String(e.message || e); $('msgText').textContent = 'The scanner could not start on this device. ' + scan.state.error; $('msg').hidden = false; });
+ready.then(() => { if (screen === 'scan') scan.enter(); else if (screen === 'create') create.enter(); if (host && host.takeOpened) window.__opened(); }, (e) => { scan.state.error = String(e.message || e); scan.state.failed = true; $('desk').hidden = true; $('msgText').textContent = 'The scanner could not start on this device. ' + scan.state.error; $('msg').hidden = false; });
 app.history.changed = () => { if (screen === 'history') historyView.render(); };
 (async () => {
   try { app.history.db = await database(); await app.history.load(); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { app.history.problem = String((e && e.message) || e); app.history.changed(); }

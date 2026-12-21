@@ -66,6 +66,27 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   check(!problems.length, 'no page errors ' + problems.join(' | ')); check(!network.length, 'no network requests ' + network.join(' '));
   await browser.close();
 }
+{ // 2d. Computer: Stop webcam pressed while the webcam is still starting leaves it off
+  const { browser, p, problems } = await open(['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${path.resolve(camera)}`], { width: 1280, height: 900 });
+  await p.evaluate(() => { const was = navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices); navigator.mediaDevices.enumerateDevices = async () => { await new Promise((r) => setTimeout(r, 300)); return was(); }; });
+  await p.click('#webcam'); await p.waitForFunction(() => window.__barquill.state.stream, null, { timeout: 10000 }).catch(() => {}); await p.click('#stopWebcam'); await p.waitForTimeout(1200);
+  check(await p.evaluate(() => !window.__barquill.state.running && !window.__barquill.state.stream && !document.querySelector('#desk').hidden && document.querySelector('#stage').getAttribute('aria-label') === 'Camera off'), 'computer: stopping a webcam that is still starting leaves it off');
+  check(!problems.length, 'no page errors ' + problems.join(' | ')); await browser.close();
+}
+{ // 2e. Computer: a refused webcam offers a way back, and does not ask again by itself
+  const browser = await chromium.launch({ executablePath: chrome }), p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await p.addInitScript(() => { window.asks = 0; navigator.mediaDevices.getUserMedia = async () => { window.asks++; throw new DOMException('denied', 'NotAllowedError'); }; });
+  await p.goto(url); await ready(p); await p.click('#webcam'); await p.waitForFunction(() => /may not use the camera/.test(document.querySelector('#msgText').textContent), null, { timeout: 10000 }).catch(() => {});
+  const visible = await p.isVisible('#stopWebcam'); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(500);
+  check(visible && await p.evaluate(() => window.asks) === 1, 'computer: refused webcam shows Stop webcam and does not ask again by itself');
+  await p.click('#stopWebcam'); check(await p.isVisible('#paste'), 'computer: back to Paste after a refused webcam'); await browser.close();
+}
+{ // 2f. Computer: if the scanner cannot start, the message is not hidden behind the picture panel
+  const browser = await chromium.launch({ executablePath: chrome }), p = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await p.addInitScript(() => { window.Worker = function () { const me = { postMessage() { setTimeout(() => me.onmessage({ data: { id: 1, ok: false, error: 'test failure' } })); }, terminate() {} }; return me; }; });
+  await p.goto(url); await p.waitForTimeout(1500);
+  check(await p.isVisible('#msgText') && /could not start/.test(await p.textContent('#msgText')), 'computer: scanner failure is shown'); await browser.close();
+}
 { // 2c. A phone has no Stop webcam button
   const { browser, p } = await open([], { width: 412, height: 883 });
   check(await p.evaluate(() => document.getElementById('stopWebcam').hidden), 'phone: no Stop webcam button'); await browser.close();

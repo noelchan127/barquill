@@ -1,5 +1,5 @@
 // The Scan screen: live camera, pictures, the screen itself, and the card that shows what was found.
-import { $, el, icon, button, toast, buzz, load, save, host, native } from './ui.js';
+import { $, el, icon, button, toast, buzz, load, save, host, native, desk } from './ui.js';
 import { body, actions, formatName } from './result.js';
 
 const video = $('video'), overlay = $('overlay');
@@ -37,16 +37,17 @@ async function boot() {
 
 // ---------------------------------------------------------------- camera on and off
 // A phone goes straight to the camera. A computer starts with pictures and the screen, and uses a webcam only when asked.
-const computer = !native && matchMedia('(pointer: fine)').matches;
+// The Windows app counts as a computer even on a touch screen, where it would otherwise get no Paste or Scan the screen.
+const computer = !native && (!!desk || matchMedia('(pointer: fine)').matches);
 export function enter() {
   state.wanted = native || !computer || state.webcam;
   if (native && state.native && state.native.state === 'denied') { cameraChanged(); return; } // ask again only when asked to
   if (state.wanted && state.engine) startCamera(); else idle();
 }
 export function leave() { state.wanted = false; starting++; stopCamera(); }
-function idle() { $('desk').hidden = !computer || state.webcam; if (computer && !state.webcam) message(''); }
+function idle() { $('desk').hidden = !computer || state.webcam || !!state.failed; if (computer && !state.webcam && !state.failed) message(''); }
 // On a computer the webcam is only one way in: turning it off goes back to pictures, pasting and the screen.
-function stopWebcam() { state.webcam = state.wanted = false; starting++; stopCamera(); idle(); }
+function stopWebcam() { state.webcam = state.wanted = false; starting++; stopCamera(); idle(); if (!$('desk').hidden) $('webcam').focus(); }
 function message(text, canStart) { $('msgText').textContent = text; $('start').hidden = !canStart; $('msg').hidden = !text; }
 function setRunning(on) { state.running = on; $('stage').setAttribute('aria-label', on ? 'Camera on, looking for codes' : 'Camera off'); }
 function stopCamera() {
@@ -95,8 +96,8 @@ async function startCamera(deviceId) {
     const stream = await openCamera(deviceId);
     if (turn !== starting || document.hidden) { stream.getTracks().forEach((t) => t.stop()); return; }
     state.stream = stream; state.track = stream.getVideoTracks()[0];
-    video.srcObject = stream; await video.play(); save('bq-camera-id', state.track.getSettings().deviceId || '');
-    state.caps = {}; setUpControls(); await listCameras();
+    video.srcObject = stream; await video.play(); if (turn !== starting) return; save('bq-camera-id', state.track.getSettings().deviceId || '');
+    state.caps = {}; setUpControls(); await listCameras(); if (turn !== starting) return; // stopped or left meanwhile
     message(''); setRunning(true); state.error = ''; state.ms = []; state.frames = 0; state.since = performance.now();
     loop(turn);
     const caps = await readCaps(stream.getVideoTracks()[0]); if (turn !== starting) return;
@@ -104,7 +105,7 @@ async function startCamera(deviceId) {
     if (caps.focusMode && caps.focusMode.includes('continuous')) state.track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
   } catch (e) {
     if (turn !== starting) return;
-    state.error = `${e.name}: ${e.message}`; state.webcam = false;
+    state.error = `${e.name}: ${e.message}`; state.webcam = false; if (computer) state.wanted = false; // no retry by itself when the window comes back
     message({ NotAllowedError: 'Barquill may not use the camera. Allow it to scan live, or scan a picture instead.', NotFoundError: 'No camera found. You can still scan a picture.', NotReadableError: 'Another app is using the camera. Close it and try again.' }[e.name] || 'The camera could not start. Try again, or scan a picture instead.', true);
   }
 }
@@ -291,7 +292,7 @@ export async function scanPictures(files) {
     try {
       const bitmap = f instanceof ImageBitmap ? f : await openPicture(f), r = await ask({ type: 'photo', bitmap }, [bitmap]);
       r.codes.forEach((c) => found(c, 'Photo')); count += r.codes.length;
-    } catch (e) { state.error = String(e.message || e); if (files.length === 1) { toast('That file is not a picture Barquill can open. Try a JPG or PNG.'); return 0; } }
+    } catch (e) { state.error = String(e.message || e); if (files.length === 1) { toast(state.failed ? 'The scanner could not start on this device.' : 'That file is not a picture Barquill can open. Try a JPG or PNG.'); return 0; } }
   }
   if (count) { buzz('scan'); whole = count > 1; showCard(); }
   toast(count ? `${count} ${count === 1 ? 'code' : 'codes'} found` : 'No code found. Try a closer or sharper picture.');
@@ -314,7 +315,7 @@ async function pasteButton() {
 
 export function setUp(shared) {
   app = shared;
-  $('torch').onclick = toggleTorch; $('zoom').oninput = zoomTo; $('start').onclick = () => { if (computer) state.webcam = true; startCamera(); };
+  $('torch').onclick = toggleTorch; $('zoom').oninput = zoomTo; $('start').onclick = () => { if (computer) state.webcam = true; state.wanted = true; startCamera(); };
   $('cam').onchange = () => { const c = state.cameraInfo.find((x) => x.deviceId === $('cam').value); if (c) save('bq-camera', c.label); startCamera($('cam').value); };
   $('photo').onclick = $('openPicture').onclick = () => $('file').click();
   $('file').onchange = async () => { const files = [...$('file').files]; $('file').value = ''; if (files.length) await scanPictures(files); };
