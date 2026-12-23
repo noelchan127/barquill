@@ -14,7 +14,7 @@ A QR code and barcode reader and generator that works entirely on your own devic
 
 ## Scan
 
-- With the camera, from photos and screenshots, or from a picture shared by another app; several codes at once
+- With the camera, from photos (also HEIC on Android 9 or later) and screenshots, or from a picture shared by another app; several codes at once
 - QR, Micro QR, rMQR, Data Matrix, Aztec, PDF417, EAN, UPC, Code 128, Code 39, Code 93, Codabar, ITF, DataBar and more, at any angle
 - Barcodes are checked a second time against the picture, to avoid showing a wrong number
 - Recognises links, Wi-Fi, contacts, calendar events, email, phone numbers, messages and locations. The full link is always shown, and nothing opens by itself
@@ -31,6 +31,7 @@ A QR code and barcode reader and generator that works entirely on your own devic
 
 - Links, text, Wi-Fi, contacts, email, phone, messages, events and locations as QR, Micro QR, rMQR, Data Matrix, Aztec or PDF417
 - Barcodes: EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, Code 93, Codabar, ITF-14 and ITF, with check digits worked out
+- GS1 codes for cartons, medicines and freight, as GS1-128, Data Matrix, QR, rMQR or Aztec
 - Logo in the middle, colours, and automatic or chosen error correction
 - Every code is scanned back, also small, blurred, dim and tilted, and rated Reliable, Risky or Won't scan
 - Saves as PNG, or SVG for print, with advice on the smallest size to print

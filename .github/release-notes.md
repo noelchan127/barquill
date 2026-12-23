@@ -15,6 +15,34 @@ Barquill is a QR code and barcode reader and generator that works entirely on yo
 
 The Windows app is not code-signed, so Windows may show "Windows protected your PC" the first time: choose **More info → Run anyway**.
 
+### v1.2.0
+
+**New**
+- **GS1 codes** (cartons, medicines, freight) can be made as GS1-128, Data Matrix, QR, rMQR or Aztec, with check digits and dates checked. "Make this code" keeps a scanned GS1 code as GS1.
+- **HEIC photos on Android** ("High efficiency" pictures) can be scanned, chosen or shared. Needs Android 9 or later.
+- Phones show number keys for barcodes that hold only numbers.
+
+**Scanning**
+- Large photos show the first codes much sooner, while the rest is still being read.
+- The second check of barcodes takes about half the time or less, and now also works for most GS1 barcodes, which were slow to scan before.
+- Taps on a result are ignored for half a second after another code takes its place, so the wrong link is not opened.
+- UPC-E barcodes show the 8 digits printed on the pack, also in saved history.
+- The same code twice in one picture counts once, and several pictures are read one after the other.
+- Location codes that hold only an address or a pin open at the right place, and place names keep a plus sign.
+- Calendar events no longer show a reminder's text as their details.
+- On Android, one camera that the phone does not describe no longer stops the others.
+
+**Create**
+- QR codes with accents, curly quotes, ° and other symbols are read correctly by other scanners too. Other square codes do the same for symbols such as € and Chinese characters.
+- Phone numbers with letters, and email addresses typed as a link, are pointed out instead of giving a wrong code.
+- In Safari (iPhone, iPad, Mac) the scan check now really tests a blurred picture.
+- File names keep accents. SVG files with a round logo suit more print programs.
+
+**History and other**
+- The web version stays in step when open in several windows.
+- Longer messages stay on screen longer.
+- On Windows, a second Save window can no longer be opened behind the first.
+
 ### v1.1.0
 
 **Scanning on a computer (Windows and web)**
