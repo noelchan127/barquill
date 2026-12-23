@@ -71,7 +71,9 @@ adb shell am start -a android.intent.action.SEND -d "content://media/external/im
 seen 'heic.example.com' || { log; fail "A shared HEIC photo was not scanned"; }
 shot heic; echo "::notice::ok Android: HEIC photo scanned"
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/io.github.noelchan127.barquill.MainActivity; seen 'Camera on, looking for codes' 40 || { log; fail "The app did not start again"; }
-picked=no; tap 'Scan a photo' || true; sleep 5; dump; shot picker
+picked=no; for try in 1 2 3; do # the screen cannot always be read while the camera picture moves
+  seen 'Scan a photo' 5 || true; tap 'Scan a photo' || true; seen '\(Photo\|Media\) taken' 6 && break
+done; shot picker
 if tap 'Photo taken[^"]*' || tap 'Media taken[^"]*'; then sleep 2; dump; tap 'Add[^"]*' || tap 'Done' || true; seen 'heic.example.com' 8 && picked=yes; shot picked; fi
 [ $picked = yes ] && echo "::notice::ok Android: HEIC photo chosen in the photo picker scanned" || echo "::warning::Android: the photo picker could not be tested: $(grep -o '\(text\|content-desc\)="[^"]\+"' results/ui.xml | head -30 | tr '\n' ' ')"
 log; # Only this app's crashes count: the tool that reads the screen sometimes crashes by itself.
