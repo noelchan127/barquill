@@ -1,6 +1,6 @@
 [package]
 name = "barquill"
-version = "1.1.0" # kept in step with ../package.json by the build workflow
+version = "1.2.0" # kept in step with ../package.json by the build workflow
 description = "Offline QR code and barcode reader and generator"
 authors = ["Noel Chan"]
 license = "GPL-3.0-or-later"
