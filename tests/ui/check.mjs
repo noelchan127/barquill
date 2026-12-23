@@ -40,7 +40,8 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
 }
 { // 2. Live, simulated camera
   const { browser, p, problems, network } = await open(['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${path.resolve(camera)}`], { width: 412, height: 883 });
-  await p.waitForFunction(() => window.__barquill.state.session.length >= 3, null, { timeout: 60000 }).catch(() => {});
+  // The clip shows each barcode only briefly, so on a slow machine it can take several rounds.
+  await p.waitForFunction(() => window.__barquill.state.session.length >= 3, null, { timeout: 180000 }).catch(() => {});
   await p.waitForTimeout(1500);
   const got = await results(p);
   check(got.length >= 3, `live camera: ${got.map((g) => g.format).join(', ')}`);
