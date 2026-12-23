@@ -48,8 +48,8 @@ self.onmessage = async ({ data }) => {
       self.postMessage({ id, ok: true, ...r });
     } else if (type === 'photo') {
       // Whole photo first; big photos are tried at full size too, because small codes vanish when shrunk.
-      let r = { ms: 0, codes: [] };
-      const add = (more) => { const seen = new Set(r.codes.map((c) => c.format + '\n' + c.text)); r = { ms: r.ms + more.ms, codes: r.codes.concat(more.codes.filter((c) => !seen.has(c.format + '\n' + c.text) && seen.add(c.format + '\n' + c.text))) }; };
+      const r = { ms: 0, codes: [] };
+      const add = (more) => { r.ms += more.ms; for (const c of more.codes) { const old = r.codes.find((x) => x.format === c.format && x.text === c.text); if (!old) r.codes.push(c); else if (c.checked === 'yes') old.checked = 'yes'; } };
       add(await read(data.bitmap, null, 2000)); // the same code twice in one picture counts once
       // The other passes take most of the time, so what is certain already is shown meanwhile.
       const early = r.codes.filter((c) => !c.format.includes('PDF417') || c.checked === 'yes'); if (early.length) self.postMessage({ id, ok: true, part: true, codes: early });
@@ -80,6 +80,7 @@ self.onmessage = async ({ data }) => {
   } catch (e) {
     self.postMessage({ id, ok: false, error: String((e && e.message) || e), broken: type !== 'init' && e instanceof WebAssembly.RuntimeError });
   } finally {
+    if (type === 'photo' && canvas) canvas.width = canvas.height = 1; // a large photo's copy takes up to 96 MB
     if (data.bitmap && data.bitmap.close) data.bitmap.close();
   }
 };

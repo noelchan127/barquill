@@ -27,7 +27,7 @@ export function clean(x) {
   return { id: str(x.id, 80) || newId(), text: (format === 'UPCE' && narrowUpcE(x.text)) || x.text, format, source: ['Camera', 'Photo', 'Created'].includes(x.source) ? x.source : 'Camera', first: Math.min(time(x.first) || at, at), at, times: Math.max(1, Math.min(1e6, Math.floor(x.times) || 1)), note: str(x.note, 5000), fav: x.fav === true, unsure: x.unsure === true, gs1: typeof x.gs1 === 'boolean' ? x.gs1 : undefined }; // gs1: not known for codes saved up to 1.1.0
 }
 
-const join = (old, x) => Object.assign(old, { first: Math.min(old.first, x.first), at: Math.max(old.at, x.at), times: Math.max(old.times, x.times), note: old.note || x.note, fav: old.fav || x.fav, gs1: old.gs1 ?? x.gs1 });
+const join = (old, x) => Object.assign(old, { first: Math.min(old.first, x.first), at: Math.max(old.at, x.at), times: Math.max(old.times, x.times), note: old.note || x.note, fav: old.fav || x.fav, unsure: old.unsure && x.unsure, gs1: old.gs1 ?? x.gs1 });
 
 export class History {
   constructor(db) { this.db = db; this.items = []; this.byKey = new Map(); this.problem = ''; this.edits = 0; this.changed = () => {}; this.wrote = () => {}; }

@@ -22,7 +22,7 @@ function go(name) {
 for (const s of ['scan', 'create', 'history', 'settings']) $('to-' + s).onclick = () => go(s);
 // The phone's Back button: close what is open, then return to Scan, then leave the app.
 window.__back = () => { if ($('clearAsk').open) { $('clearAsk').close(); return '1'; } if (historyView.back()) return '1'; if (screen !== 'scan') { go('scan'); return '1'; } return scan.closeCard() ? '1' : ''; };
-document.addEventListener('click', (e) => { if (e.isTrusted && e.target.closest('button,select,input[type=checkbox]')) buzz('tap'); }, true);
+document.addEventListener('click', (e) => { if (e.isTrusted && !scan.ignored(e) && e.target.closest('button,select,input[type=checkbox]')) buzz('tap'); }, true);
 
 // The on-screen keyboard makes the page shorter: keep the box being typed in visible.
 addEventListener('resize', () => { const a = document.activeElement; if (a && a.matches('textarea,input') && a.offsetParent) a.scrollIntoView({ block: 'nearest' }); });
@@ -74,7 +74,7 @@ go('scan');
 ready.then(() => { if (screen === 'scan') scan.enter(); else if (screen === 'create') create.enter(); if (host && host.takeOpened) window.__opened(); }, (e) => { scan.state.error = String(e.message || e); scan.state.failed = true; document.documentElement.classList.add('failed'); $('desk').hidden = true; $('msgText').textContent = 'The scanner could not start on this device. ' + scan.state.error; $('msg').hidden = false; });
 app.history.changed = () => { if (screen === 'history') historyView.render(); if (screen === 'settings') settings(); };
 // The web version may be open in several windows at once: each tells the others when it has saved something.
-function keepInStep() { try { const others = new BroadcastChannel('barquill-history'); app.history.wrote = () => others.postMessage('saved'); others.onmessage = () => app.history.reload().catch(() => {}); } catch { /* not possible here */ } }
+function keepInStep() { try { const others = new BroadcastChannel('barquill-history'); app.history.wrote = () => others.postMessage('saved'); others.onmessage = () => app.history.reload().then(historyView.refresh).catch(() => {}); } catch { /* not possible here */ } }
 (async () => {
   try { app.history.db = await database(); await app.history.load(); keepInStep(); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { app.history.problem = String((e && e.message) || e); app.history.changed(); }
   window.__barquill.loaded = true;

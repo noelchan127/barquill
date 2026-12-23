@@ -41,7 +41,7 @@ function form() {
   $('fields').replaceChildren(...KINDS[kind][2].map(field)); $('fields').onsubmit = (e) => e.preventDefault(); options();
 }
 function field(d) {
-  const v = f(), box = el('label', d.tick ? 'tick' : 'field' + (d.half ? ' half' : '')), set = (x) => { v[d.key] = x; change(); if (d.key === 'security' || d.key === 'allDay') { form(); const again = $('fields').querySelector(`[name="${d.key}"]`); if (again) again.focus(); } }; // the form is redrawn: keep the place
+  const v = f(), box = el('label', d.tick ? 'tick' : 'field' + (d.half ? ' half' : '')), set = (x) => { v[d.key] = x; if (!x && /^(text|value)$/.test(d.key)) v.gs1 = undefined; change(); if (d.key === 'security' || d.key === 'allDay') { form(); const again = $('fields').querySelector(`[name="${d.key}"]`); if (again) again.focus(); } }; // the form is redrawn: keep the place
   let i;
   if (d.options) { i = el('select'); i.append(...d.options.map(([val, n]) => new Option(n, val, false, val === v[d.key]))); i.onchange = () => set(i.value); } else if (d.tick) { i = el('input'); i.type = 'checkbox'; i.checked = !!v[d.key]; i.onchange = () => set(i.checked); } else {
     i = el(d.area ? 'textarea' : 'input'); if (d.area) i.rows = d.area; else { i.type = d.when ? (v.allDay ? 'date' : 'datetime-local') : 'text'; if (d.mode) i.inputMode = d.mode; }
@@ -61,7 +61,7 @@ function options() {
 
 // ---------------------------------------------------------------- making
 let timer; function change() { clearTimeout(timer); timer = setTimeout(make, 120); }
-function nothing(text, isError) { model = made = null; $('preview').replaceChildren(el('p', isError ? 'problem' : 'hint', text)); $('verdict').hidden = $('output').hidden = true; }
+function nothing(text, isError) { model = made = null; $('preview').replaceChildren(el('p', isError ? 'problem' : 'hint', text)); $('rated').hidden = $('verdict').hidden = $('output').hidden = true; }
 async function make() {
   gs1Tick(); const mine = ++turn, fmt = format(), business = isGs1(), r = business ? gs1(content(), fmt) : kind === 'barcode' ? VALUES[fmt]((f().value || '')) : BUILD[kind](f());
   if (r.error !== undefined) { nothing(r.error || { barcode: 'Type a number to see the barcode.' }[kind] || 'Fill in the form to see the code.', !!r.error); return; }
@@ -69,8 +69,9 @@ async function make() {
   const tries = !levels ? [extra] : level !== 'auto' ? ['ecLevel=' + level] : hasLogo ? ['ecLevel=H', 'ecLevel=Q'] : fmt === 'QRCode' ? ['ecLevel=M', 'ecLevel=Q', 'ecLevel=H', 'ecLevel=L'] : fmt === 'RMQRCode' ? ['ecLevel=M', 'ecLevel=H'] : [''];
   // Accents, curly quotes, ° and the like: say in the code that it is UTF-8. Otherwise the engine picks an older character set,
   // which other scanners take for another one (°C came out as a Chinese character).
-  const letters = fmt === 'QRCode' && /[^\x00-\x7f]/.test(r.text) ? ',eci=UTF-8' : '';
-  let out; try { out = (await ask({ type: 'make', text: r.text, format: fmt === 'ITF14' ? 'ITF' : fmt, options: tries.map((o) => [o + letters, business && 'gs1'].filter(Boolean).join()) })).made; } catch (e) { out = [{ error: String(e.message || e) }]; }
+  // The other square codes hold Western European letters without a mark, by their standards; only what goes beyond needs one.
+  const letters = (fmt === 'QRCode' ? /[^\x00-\x7f]/ : /[^\x00-\xff]/).test(r.text) && /^(QRCode|RMQRCode|DataMatrix|Aztec|PDF417)$/.test(fmt) ? 'eci=UTF-8' : '';
+  let out; try { out = (await ask({ type: 'make', text: r.text, format: fmt === 'ITF14' ? 'ITF' : fmt, options: tries.map((o) => [o, letters, business && 'gs1'].filter(Boolean).join()) })).made; } catch (e) { out = [{ error: String(e.message || e) }]; }
   if (mine !== turn) return;
   // Automatic: start from medium and take any stronger level that makes the code no bigger.
   let pick = out.findIndex((m) => !m.error); if (pick < 0) { nothing(business && /AI|GS1|data length/i.test(out[0].error) ? 'That is not valid GS1 data. Check the numbers in brackets and the length of each value.' : tooMuch(fmt, out[0].error), true); return; }
@@ -79,7 +80,7 @@ async function make() {
   made = { text: r.text, format: fmt, gs1: business, level: (tries[pick].match(/ecLevel=(.+)/) || [])[1] };
   model = { grid, linear: isLinear, quiet: isLinear ? 11 : QUIET[fmt], caption: isLinear ? r.text : '', fg, bg, logo: hasLogo ? { ...logo, share, round } : null };
   const c = toCanvas(model, Math.max(2, Math.min(12, Math.floor(900 / layout(model).w)))); c.setAttribute('role', 'img'); c.setAttribute('aria-label', `${formatName(fmt, business)} preview`);
-  $('preview').replaceChildren(c, ...(r.note ? [el('p', 'small', r.note)] : [])); $('output').hidden = false; printAdvice();
+  $('preview').replaceChildren(c, ...(r.note ? [el('p', 'small', r.note)] : [])); $('rated').hidden = $('output').hidden = false; printAdvice();
   $('verdict').hidden = false; verdict('busy', 'Checking that it scans…'); await check(mine);
 }
 const tooMuch = (fmt, e) => (/too long|too many|too large|capacity|exceed|fit/i.test(e || '') ? `That is too much for ${formatName(fmt)}. Shorten it${fmt === 'QRCode' ? '' : ', or use a QR code'}.` : fmt === 'MicroQRCode' || fmt === 'RMQRCode' ? `${formatName(fmt)} cannot hold that. Use a QR code instead.` : `This could not be made into a ${formatName(fmt)} code. ${e || ''}`);
@@ -141,7 +142,7 @@ function printAdvice() {
 }
 
 // ---------------------------------------------------------------- saving
-const fileName = (ext) => { const i = made.text.replace(/^(https?:\/\/(www\.)?|WIFI:|mailto:|tel:|geo:|SMSTO:)/i, ''); const t = kind === 'wifi' ? f().ssid : kind === 'contact' ? [f().first, f().last, !f().first && !f().last && f().company].filter(Boolean).join(' ') : kind === 'event' ? f().title : i; return `${kind === 'barcode' ? 'barcode' : 'code'}-${(t || '').normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'barquill'}.${ext}`; };
+const fileName = (ext) => { const i = made.text.replace(/^(https?:\/\/(www\.)?|WIFI:|mailto:|tel:|geo:|SMSTO:)/i, ''); const t = kind === 'wifi' ? f().ssid : kind === 'contact' ? [f().first, f().last, !f().first && !f().last && f().company].filter(Boolean).join(' ') : kind === 'event' ? f().title : i; return `${kind === 'barcode' ? 'barcode' : 'code'}-${(t || '').normalize('NFKC').replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'barquill'}.${ext}`; };
 function png() { const l = layout(model), c = toCanvas(model, Math.max(1, Math.round(size / l.w))); return new Promise((r) => { c.toBlob(r, 'image/png'); }); }
 // The code is noted when saving starts: the form may change while a Save dialog is open.
 const remember = (x) => { if (x && app.saving()) app.history.add({ text: x.text, format: x.format, gs1: x.gs1, source: 'Created' }); };
@@ -175,7 +176,7 @@ function refill(text) {
 export function fill(x) {
   const line = LINEAR.find((l) => l[0] === x.format), sq = SQUARE.find((l) => l[0] === x.format); kind = line ? 'barcode' : 'text';
   // Up to 1.1.0 it was not noted whether a code was GS1: a scanned one that looks like it was, but a made one was plain text.
-  const business = x.gs1 || looksGs1(x.text) ? x.gs1 ?? x.source !== 'Created' : undefined;
+  const was = x.gs1 ?? (looksGs1(x.text) && x.source !== 'Created'), business = was === looksGs1(x.text) ? undefined : was; // undefined: goes by the text, also when it is edited
   // Older entries hold a scanned UPC-E as the UPC-A it stands for.
   if (line) { const long = x.format === 'UPCE' && x.text.length > 8; linear = long ? 'UPCA' : x.format; values.barcode = { value: long ? x.text.slice(-12) : x.text, gs1: business }; } else { square = sq ? x.format : 'QRCode'; const r = refill(x.text); if (r) { [kind] = r; values[kind] = r[1]; } else values.text = { text: x.text, gs1: business }; }
   form(); make(); if (!line && !sq) toast(`Barquill cannot make ${formatName(x.format)}, so this is a QR code with the same content`);

@@ -3,15 +3,15 @@ import { $, el, icon, button, toast, buzz, copy, saveFile, today } from './ui.js
 import { info, body, actions, formatName, when, usefulText } from './result.js';
 import { spreadsheet } from './xlsx.js';
 
-let app, filter = 'all', words = '', limit = 80, choosing = null;
+let app, filter = 'all', words = '', limit = 80, choosing = null, shownId = '';
 const FILTERS = [['all', 'All'], ['fav', 'Starred'], ['link', 'Links'], ['barcode', 'Barcodes'], ['wifi', 'Wi-Fi'], ['contact', 'Contacts'], ['text', 'Text'], ['other', 'Other'], ['Created', 'Created']];
 const ICONS = { link: 'link', wifi: 'wifi', contact: 'person', product: 'bars', barcode: 'bars', event: 'calendar', email: 'mail', phone: 'phone', sms: 'message', place: 'pin', otp: 'key', text: 'text' };
 const lower = new WeakMap(); // what a search looks through, worked out once per item
 const matches = (x, f) => f === 'all' || (f === 'fav' ? x.fav : f === 'Created' ? x.source === 'Created' : f === 'other' ? /event|email|phone|sms|place|otp/.test(info(x).kind) : f === 'barcode' ? /product|barcode/.test(info(x).kind) : info(x).kind === f);
 
 function searchText(x) {
-  const old = lower.get(x); if (old && old.note === x.note) return old.all;
-  const i = info(x), all = [i.label, i.title, x.note, formatName(x.format, x.gs1), x.format, i.kind === 'wifi' || i.kind === 'otp' ? '' : x.text].join('\n').toLowerCase(); lower.set(x, { note: x.note, all }); return all;
+  const old = lower.get(x); if (old && old.note === x.note && old.gs1 === x.gs1) return old.all;
+  const i = info(x), all = [i.label, i.title, x.note, formatName(x.format, x.gs1), x.format, i.kind === 'wifi' || i.kind === 'otp' ? '' : x.text].join('\n').toLowerCase(); lower.set(x, { note: x.note, gs1: x.gs1, all }); return all;
 }
 function selected() {
   const w = words.toLowerCase().split(/\s+/).filter(Boolean);
@@ -48,15 +48,21 @@ function row(x) {
 
 export function show(x) {
   // Save a note being typed before redrawing (Safari does not leave the box when a button is tapped), then show the latest copy.
-  const old = $('noteText'); if (old && $('detail').open) old.onchange(); x = app.history.items.find((i) => i.id === x.id) || x;
+  const old = $('noteText'); if (old && $('detail').open) old.onchange(); x = app.history.items.find((i) => i.id === x.id) || x; shownId = x.id;
   const d = $('detail'), note = el('textarea'); note.id = 'noteText'; note.rows = 2; note.maxLength = 5000; note.placeholder = 'For example, where you scanned it'; note.value = x.note;
-  note.onchange = () => { const v = note.value.trim(), now = app.history.items.find((i) => i.id === x.id); if (now && v !== (now.note || '')) app.history.update(x.id, { note: v }); };
+  let was = note.value.trim(); // only what was typed here is saved: another window may have changed the note meanwhile
+  note.onchange = () => { const v = note.value.trim(), now = app.history.items.find((i) => i.id === x.id); if (!now || v === was) return; was = v; if (v !== now.note) app.history.update(x.id, { note: v }); };
   const label = el('label', 'field'); label.append(el('span', '', 'Note'), note);
   const facts = el('p', 'small', `${formatName(x.format, x.gs1)}. ${x.source === 'Created' ? 'Created' : x.source === 'Photo' ? 'Scanned from a picture' : 'Scanned'} ${when(x.at)}.${x.times > 1 ? ` ${x.times} times in all, first ${when(x.first)}.` : ''}`);
   const more = el('div', 'acts'), star = button(x.fav ? 'Remove star' : 'Star', () => { app.history.update(x.id, { fav: !x.fav }); show(x); }, 'btn', x.fav ? 'starred' : 'star');
   more.append(star, button('Make this code', () => { close(); app.create(x); }, 'btn', 'create'), button('Delete', () => { close(); remove([x.id]); }, 'btn danger', 'bin'));
   $('detailBody').replaceChildren(body(x, () => show(x)), facts, actions(x), label, more);
   if (!d.open) { d.showModal(); $('detailBody').scrollTop = 0; }
+}
+// Another window changed the history: show the details as they are now, or close them if the code is gone. Not while a note is being typed.
+export function refresh() {
+  if (!$('detail').open || !shownId) return; const now = app.history.items.find((i) => i.id === shownId);
+  if (!now) { $('detail').close(); toast('That code was deleted in another window'); } else if (document.activeElement !== $('noteText')) show(now);
 }
 export function close() { const d = $('detail'); if (!d.open) return false; const n = $('noteText'); if (n) n.onchange(); d.close(); return true; }
 export function back() { if (close()) return true; if (choosing) { choosing = null; render(); return true; } return false; }

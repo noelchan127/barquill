@@ -65,20 +65,26 @@ function code93(text) {
 }
 const C128 = '212222222122222221121223121322131222122213122312132212221213221312231212112232122132122231113222123122123221223211221132221231213212223112312131311222321122321221312212322112322211212123212321232121111323131123131321112313132113132311211313231113231311112133112331132131113123113321133121313121211331231131213113213311213131311123311321331121312113312311332111314111221411431111111224111422121124121421141122141221112214112412122114122411142112142211241211221114413111241112134111111242121142121241114212124112124211411212421112421211212141214121412121111143111341131141114113114311411113411311113141114131311141411131211412211214211232'.match(/.{6}/g);
 const inSet = { A: (c) => (c < 96 ? (c < 32 ? c + 64 : c - 32) : -1), B: (c) => (c >= 32 && c < 128 ? c - 32 : -1) };
+// FNC1, the sign that makes a code GS1 and separates its parts. It is the same in all three sets.
+export const FNC1 = '\u00f1'; const F1 = 241;
 // The same text can be written in several ways; these are the usual ones: shortest (with a spare digit first or last) and one set throughout.
 function code128(text) {
-  const codes = [...text].map((c) => c.charCodeAt(0)); if (!codes.length || codes.some((c) => c > 127)) return [];
+  const codes = [...text].map((c) => c.charCodeAt(0)); if (!codes.length || codes.some((c) => c > 127 && c !== F1)) return [];
   const ways = new Map(), start = { A: 103, B: 104, C: 105 }, to = { A: 101, B: 100, C: 99 };
   const run = (i) => { let n = 0; while (codes[i + n] >= 48 && codes[i + n] <= 57) n++; return n; };
-  for (const order of ['BA', 'AB']) for (const least of [2, 4, 5, 6, 999]) for (const spare of ['first', 'last']) {
+  for (const order of ['BA', 'AB']) for (const least of [2, 4, 5, 6, 999]) for (const spare of ['first', 'last']) for (const early of text.includes(FNC1, 1) ? [false, true] : [false]) { // early: changes set before an FNC1 rather than after it
     let set = '', i = 0, ok = true; const out = [];
     const go = (s) => { if (s !== set) { out.push(set ? to[s] : start[s]); set = s; } };
     while (i < codes.length && ok) {
+      if (codes[i] === F1) {
+        const k = run(i + 1), next = (k >= Math.min(least, 4) || (k >= 2 && i + 1 + k === codes.length && least < 999)) && (k % 2 === 0 || spare === 'last') ? 'C' : codes[i + 1] < 32 ? 'A' : set && set !== 'C' ? set : order[0];
+        if (!set || (early && next !== set)) go(next); out.push(102); i++; continue;
+      }
       const n = run(i), whole = i === 0 && n === codes.length;
       if (set === 'C' ? n >= 2 : (n >= least || (whole && n >= 2 && least < 999)) && (n % 2 === 0 || spare === 'last')) { go('C'); out.push((codes[i] - 48) * 10 + codes[i + 1] - 48); i += 2; continue; }
       let s = set === 'A' || set === 'B' ? set : order[0];
       if (inSet[s](codes[i]) < 0) s = s === 'A' ? 'B' : 'A';
-      if (!set || set === 'C') { const next = codes.slice(i).find((c) => c < 32 || c > 95); if (next !== undefined) s = next < 32 ? 'A' : 'B'; if (inSet[s](codes[i]) < 0) s = s === 'A' ? 'B' : 'A'; }
+      if (!set || set === 'C') { const next = codes.slice(i).find((c) => c < 32 || (c > 95 && c !== F1)); if (next !== undefined) s = next < 32 ? 'A' : 'B'; if (inSet[s](codes[i]) < 0) s = s === 'A' ? 'B' : 'A'; }
       const v = inSet[s](codes[i]); if (v < 0) { ok = false; break; }
       go(s); out.push(v); i++;
     }

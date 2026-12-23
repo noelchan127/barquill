@@ -11,8 +11,8 @@ let seed = 5; const R = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imu
 const digits = (n) => Array.from({ length: n }, () => Math.floor(R() * 10)).join(''), withCheck = (d) => d + ((10 - ([...d].reverse().reduce((s, x, i) => s + x * (i % 2 ? 1 : 3), 0) % 10)) % 10);
 
 // A code drawn at any angle, with blur and noise.
-async function picture(text, format, px, deg, tall, blur = 1, W = 720) {
-  const s = (await writeBarcode(text, { format, addQuietZones: false, scale: 1 })).symbol, flat = tall > 0, gw = s.width, gh = flat ? tall : s.height, c = Math.cos(deg * Math.PI / 180), n = Math.sin(deg * Math.PI / 180); let g = new Float32Array(W * W).fill(205);
+async function picture(text, format, px, deg, tall, blur = 1, W = 720, options = '') {
+  const s = (await writeBarcode(text, { format, options, addQuietZones: false, scale: 1 })).symbol, flat = tall > 0, gw = s.width, gh = flat ? tall : s.height, c = Math.cos(deg * Math.PI / 180), n = Math.sin(deg * Math.PI / 180); let g = new Float32Array(W * W).fill(205);
   for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
     const X0 = x - W / 2, Y0 = y - W / 2; if (Math.abs((X0 * c + Y0 * n) / px) > gw / 2 + 10 || Math.abs((-X0 * n + Y0 * c) / px) > gh / 2 + 5) continue; let v = 0;
     for (const [ox, oy] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) { const X = X0 + ox, Y = Y0 + oy, a = Math.floor((X * c + Y * n) / px + gw / 2), b = Math.floor((-X * n + Y * c) / px + gh / 2); v += a >= 0 && a < gw && b >= 0 && b < gh && s.data[(flat ? Math.floor(s.height * 0.4) : b) * gw + a] < 128 ? 45 : 205; }
@@ -49,3 +49,6 @@ test('sharp barcodes are read however large they are in the picture', async () =
   }
 });
 test('pictures without bars give nothing to straighten', () => { const d = new Uint8ClampedArray(400 * 400 * 4).fill(200); assert.deepEqual(barAngles({ data: d, width: 400, height: 400 }), []); });
+test('GS1 barcodes are checked against the picture like any other', async () => {
+  for (const text of ['(01)09501101530003(17)271231(10)ABC123', '(00)393123450000000013', '(10)AB12(21)77']) { const got = (await codesIn(await picture(text, 'Code128', 2.5, 0, 60, 1, 900, 'gs1'), same, LIVE, false)).find((c) => c.format === 'Code128'); assert.deepEqual([got?.text, got?.contentType, got?.checked], [text, 'GS1', 'yes']); }
+});

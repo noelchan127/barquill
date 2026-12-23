@@ -1,5 +1,6 @@
 // Reads one picture with the given options and checks what comes out. Shared by the worker and the tests.
 import { readBarcodes } from 'zxing-wasm/full';
+import { FNC1 } from './bars.js';
 import { barsAgree, pdfAgrees } from './verify.js';
 import { slanted } from './straighten.js';
 
@@ -13,10 +14,12 @@ export const PHOTO = { ...LIVE, maxNumberOfSymbols: 60 };
 // A code that has passed twice is already in the list, so while it stays in view it need not be compared again.
 const SHORTER = /^(UPCE|EAN8|ITF|Code|Codabar|DataBar|PZN|Telepen)/; // may be part of a longer barcode
 const passed = new Map();
+// What the bars of a GS1 barcode hold: FNC1 first and between parts, and none of the brackets shown to people.
+const inBars = (r) => (r.format === 'Code128' && r.contentType === 'GS1' ? FNC1 + String.fromCharCode(...r.bytes).replaceAll('\x1d', FNC1) : r.text);
 function checkOnce(image, corners, r, live) {
   const key = r.format + '\n' + r.text, now = performance.now(), seen = passed.get(key);
   if (live && seen && seen.times >= 2 && now - seen.at < 30000) return 'yes';
-  const result = /PDF417/.test(r.format) ? pdfAgrees(r.extra) : SHORTER.test(r.format) && slanted(image, corners) ? 'no' : barsAgree(image, corners, r.format, r.text, r.isInverted);
+  const result = /PDF417/.test(r.format) ? pdfAgrees(r.extra) : SHORTER.test(r.format) && slanted(image, corners) ? 'no' : barsAgree(image, corners, r.format, inBars(r), r.isInverted);
   if (live && result === 'yes') { if (passed.size > 200) passed.clear(); passed.set(key, { times: seen && now - seen.at < 30000 ? seen.times + 1 : 1, at: now }); }
   return result;
 }

@@ -143,6 +143,11 @@ final class NativeCamera {
         return f == null || f.length == 0 || s == null || s.getWidth() <= 0 ? 0 : f[0] / Math.hypot(s.getWidth(), s.getHeight());
     }
 
+    /** Some phones list a camera that they then refuse to describe; that one is left out (0). */
+    private static double reach(CameraManager manager, String id) {
+        try { return reach(manager.getCameraCharacteristics(id)); } catch (Exception e) { return 0; }
+    }
+
     private void findLenses() throws Exception {
         lenses.clear();
         CameraManager manager = (CameraManager) activity.getSystemService(Context.CAMERA_SERVICE);
@@ -164,7 +169,7 @@ final class NativeCamera {
         boolean telephoto = false;
         if (Build.VERSION.SDK_INT >= 28) {
             for (String id : mc.getPhysicalCameraIds()) {
-                double k = mainReach > 0 ? reach(manager.getCameraCharacteristics(id)) / mainReach : 0;
+                double k = mainReach > 0 ? reach(manager, id) / mainReach : 0;
                 about.append(String.format(Locale.US, ", inside %s %.1fx", id, k));
                 if (k >= 1.7 && Math.round(k) <= max) { telephoto = true; found.put(Math.round(k) * 10, new Lens(mainId, Math.round(k), Math.round(k))); }
             }
@@ -173,7 +178,7 @@ final class NativeCamera {
         for (CameraInfo i : provider.getAvailableCameraInfos()) {
             String id = Camera2CameraInfo.from(i).getCameraId();
             if (id.equals(mainId) || i.getLensFacing() != CameraSelector.LENS_FACING_BACK) continue;
-            double k = mainReach > 0 ? reach(manager.getCameraCharacteristics(id)) / mainReach : 0;
+            double k = mainReach > 0 ? reach(manager, id) / mainReach : 0;
             about.append(String.format(Locale.US, ", separate %s %.1fx", id, k));
             if (k > 0.2 && k < 0.85 && min >= 0.95) found.put(Math.round(k * 10), new Lens(id, 1, k));
             else if (k >= 1.7 && !found.containsKey(Math.round(k) * 10)) { telephoto = true; found.put(Math.round(k) * 10, new Lens(id, 1, Math.round(k))); }
