@@ -11,9 +11,10 @@ let app; // { history, saving() }
 let worker, seq = 0;
 // Waits for the engine if it is still starting.
 let started;
-export async function ask(message, transfer) {
+// part: called with what is known so far, where the engine tells (photos).
+export async function ask(message, transfer, part) {
   if (message.type !== 'init' && !state.engine) await started;
-  return new Promise((resolve, reject) => { const id = ++seq; state.pending.set(id, { resolve, reject }); worker.postMessage({ id, ...message }, transfer || []); });
+  return new Promise((resolve, reject) => { const id = ++seq; state.pending.set(id, { resolve, reject, part }); worker.postMessage({ id, ...message }, transfer || []); });
 }
 export function startEngine() { started = boot(); return started; }
 // If the engine breaks down (out of memory, say), whatever waited for it fails and a fresh one is started.
@@ -26,7 +27,7 @@ function brokeDown(why) {
 async function boot() {
   const url = URL.createObjectURL(new Blob([$('w-reader').textContent], { type: 'text/javascript' })), mine = worker = state.worker = new Worker(url);
   worker.onerror = (e) => { if (mine === worker) brokeDown(e.message || 'unknown'); };
-  worker.onmessage = ({ data }) => { const p = state.pending.get(data.id); state.pending.delete(data.id); if (p) data.ok ? p.resolve(data) : p.reject(new Error(data.error)); if (data.broken && mine === worker) brokeDown(data.error); };
+  worker.onmessage = ({ data }) => { const p = state.pending.get(data.id); if (data.part) { if (p && p.part) p.part(data); return; } state.pending.delete(data.id); if (p) data.ok ? p.resolve(data) : p.reject(new Error(data.error)); if (data.broken && mine === worker) brokeDown(data.error); };
   try {
     const zipped = Uint8Array.from(atob($('wasm').textContent), (c) => c.charCodeAt(0));
     const wasm = await new Response(new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
@@ -266,20 +267,23 @@ function draw(codes, part) {
 // ---------------------------------------------------------------- what was found
 function found(c, source, again) {
   // A UPC-A code is read as an EAN-13 with a leading zero, and a UPC-E in its long form; show both the way they are printed.
-  let x = { key: c.format + '\n' + c.text, text: c.text, format: c.format, source, unsure: itfUnsure(c) || !!c.unsure };
+  let x = { key: c.format + '\n' + c.text, text: c.text, format: c.format, source, unsure: itfUnsure(c) || !!c.unsure, gs1: c.contentType === 'GS1' };
   if (x.format === 'EAN13' && /^0\d{12}$/.test(x.text)) x = { ...x, format: 'UPCA', text: x.text.slice(1) }; else if (x.format === 'UPCE') x.text = narrowUpcE(x.text) || x.text;
   if (app.saving() && !again) app.history.add(x);
   state.session = [x, ...state.session.filter((s) => s.text !== x.text || s.format !== x.format)].slice(0, 100);
   if (source === 'Camera') buzz('scan'); // pictures buzz once, when done
   showCard();
 }
-let whole = false;
+let whole = false, top = '', settled = 0;
+const SETTLE = 500; // ms
 export function showCard() {
+  // Another code can take the place of the one shown just as a button is tapped. Taps count again a moment later.
+  const first = state.session.length ? state.session[0].key : ''; if (first && first !== top) settled = performance.now() + SETTLE; top = first;
   const card = $('card'), list = state.session; card.hidden = !list.length; $('stage').classList.toggle('has-card', !!list.length); if (!list.length) { whole = false; return; }
   card.classList.toggle('whole', whole && list.length > 1);
   $('cardCount').textContent = list.length === 1 ? '1 code found' : `${list.length} codes found`;
   const more = $('cardMore'); more.hidden = list.length < 2; more.textContent = whole ? 'Show newest only' : `Show all ${list.length}`;
-  $('cardList').replaceChildren(...(whole ? list : list.slice(0, 1)).map((x) => { const li = el('li'); li.append(body(x, showCard), el('p', 'small', formatName(x.format) + (app.saving() ? '' : ', not saved')), actions(x)); return li; }));
+  $('cardList').replaceChildren(...(whole ? list : list.slice(0, 1)).map((x) => { const li = el('li'); li.append(body(x, showCard), el('p', 'small', formatName(x.format, x.gs1) + (app.saving() ? '' : ', not saved')), actions(x)); return li; }));
 }
 export function closeCard() { if (!state.session.length) return false; state.session = []; showCard(); return true; }
 
@@ -300,14 +304,17 @@ async function openPicture(f) {
 }
 export async function scanPictures(files) {
   if (state.failed) { toast('The scanner could not start on this device.'); return 0; }
-  let count = 0; toast('Reading the picture…', null, null, 60000); // until the answer replaces it
+  let count = 0, shown = false; toast('Reading the picture…', null, null, 60000); // until the answer replaces it
+  const seen = new Set(), show = (codes) => { for (const c of codes) { const k = c.format + '\n' + c.text; if (seen.has(k)) continue; seen.add(k); found(c, 'Photo'); count++; } };
+  const arrange = () => { if (count && whole !== count > 1) { whole = count > 1; showCard(); } }; // all of them, if there are several
+  const early = ({ codes }) => { show(codes); arrange(); if (!shown) buzz('scan'); shown = true; toast(`${count} ${count === 1 ? 'code' : 'codes'} found, looking for more…`, null, null, 60000); };
   for (const f of files) {
     try {
-      const bitmap = f instanceof ImageBitmap ? f : await openPicture(f), r = await ask({ type: 'photo', bitmap }, [bitmap]);
-      r.codes.forEach((c) => found(c, 'Photo')); count += r.codes.length;
-    } catch (e) { state.error = String(e.message || e); if (files.length === 1) { toast(state.failed ? 'The scanner could not start on this device.' : 'That file is not a picture Barquill can open. Try a JPG or PNG.'); return 0; } }
+      seen.clear(); const bitmap = f instanceof ImageBitmap ? f : await openPicture(f), r = await ask({ type: 'photo', bitmap }, [bitmap], early);
+      show(r.codes);
+    } catch (e) { state.error = String(e.message || e); if (files.length === 1 && !count) { toast(state.failed ? 'The scanner could not start on this device.' : 'That file is not a picture Barquill can open. Try a JPG or PNG.'); return 0; } }
   }
-  if (count) { buzz('scan'); whole = count > 1; showCard(); }
+  if (count && !shown) buzz('scan'); arrange();
   toast(count ? `${count} ${count === 1 ? 'code' : 'codes'} found` : 'No code found. Try a closer or sharper picture.');
   return count;
 }
@@ -336,6 +343,7 @@ export function setUp(shared) {
   if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) $('pasteKey').textContent = '⌘V';
   // Escape closes the card first, then turns off the webcam.
   document.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || e.defaultPrevented || $('scan').hidden || document.querySelector('dialog[open]')) return; if (closeCard()) e.preventDefault(); else if (computer && !$('stopWebcam').hidden && $('desk').hidden && !state.failed) { e.preventDefault(); stopWebcam(); } });
+  $('cardList').addEventListener('click', (e) => { if (performance.now() < settled) { e.stopPropagation(); e.preventDefault(); } }, true);
   $('cardClose').onclick = closeCard; $('cardMore').onclick = () => { whole = !whole; showCard(); };
   if (native) { window.__cameraChanged = () => { if (state.wanted) cameraChanged(); }; nativeGestures(); } else document.addEventListener('visibilitychange', () => { if (!state.wanted) return; if (document.hidden) { starting++; stopCamera(); } else if (state.engine) startCamera(); });
 }

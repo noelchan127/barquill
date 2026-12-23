@@ -11,7 +11,7 @@ const matches = (x, f) => f === 'all' || (f === 'fav' ? x.fav : f === 'Created' 
 
 function searchText(x) {
   const old = lower.get(x); if (old && old.note === x.note) return old.all;
-  const i = info(x), all = [i.label, i.title, x.note, formatName(x.format), x.format, i.kind === 'wifi' || i.kind === 'otp' ? '' : x.text].join('\n').toLowerCase(); lower.set(x, { note: x.note, all }); return all;
+  const i = info(x), all = [i.label, i.title, x.note, formatName(x.format, x.gs1), x.format, i.kind === 'wifi' || i.kind === 'otp' ? '' : x.text].join('\n').toLowerCase(); lower.set(x, { note: x.note, all }); return all;
 }
 function selected() {
   const w = words.toLowerCase().split(/\s+/).filter(Boolean);
@@ -34,7 +34,7 @@ export function render() {
 }
 function row(x) {
   const i = info(x), li = el('li', 'item'), b = el('button', 'item-open'), words2 = el('span', 'item-words'), on = choosing && choosing.has(x.id);
-  const sub = [/text|product|barcode/.test(i.kind) ? formatName(x.format) : i.label, new Date(x.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })];
+  const sub = [/text|product|barcode/.test(i.kind) ? formatName(x.format, x.gs1) : i.label, new Date(x.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })];
   words2.append(el('span', 'item-title', i.title.replace(/\s+/g, ' ').slice(0, 200)), el('span', 'item-sub', sub.join(', ') + (x.times > 1 ? `, scanned ${x.times} times` : '')));
   if (x.note) words2.append(el('span', 'item-note', x.note));
   b.append(icon(choosing ? (on ? 'checked' : 'circle') : ICONS[i.kind] || 'text'), words2); b.type = 'button';
@@ -52,7 +52,7 @@ export function show(x) {
   const d = $('detail'), note = el('textarea'); note.id = 'noteText'; note.rows = 2; note.maxLength = 5000; note.placeholder = 'For example, where you scanned it'; note.value = x.note;
   note.onchange = () => { const v = note.value.trim(), now = app.history.items.find((i) => i.id === x.id); if (now && v !== (now.note || '')) app.history.update(x.id, { note: v }); };
   const label = el('label', 'field'); label.append(el('span', '', 'Note'), note);
-  const facts = el('p', 'small', `${formatName(x.format)}. ${x.source === 'Created' ? 'Created' : x.source === 'Photo' ? 'Scanned from a picture' : 'Scanned'} ${when(x.at)}.${x.times > 1 ? ` ${x.times} times in all, first ${when(x.first)}.` : ''}`);
+  const facts = el('p', 'small', `${formatName(x.format, x.gs1)}. ${x.source === 'Created' ? 'Created' : x.source === 'Photo' ? 'Scanned from a picture' : 'Scanned'} ${when(x.at)}.${x.times > 1 ? ` ${x.times} times in all, first ${when(x.first)}.` : ''}`);
   const more = el('div', 'acts'), star = button(x.fav ? 'Remove star' : 'Star', () => { app.history.update(x.id, { fav: !x.fav }); show(x); }, 'btn', x.fav ? 'starred' : 'star');
   more.append(star, button('Make this code', () => { close(); app.create(x); }, 'btn', 'create'), button('Delete', () => { close(); remove([x.id]); }, 'btn danger', 'bin'));
   $('detailBody').replaceChildren(body(x, () => show(x)), facts, actions(x), label, more);
@@ -65,7 +65,7 @@ function remove(ids) { const gone = app.history.remove(ids); toast(gone.length =
 export async function exportSheet(items) {
   if (!items.length) { toast('There is nothing to export yet'); return; }
   const rows = [['Last scanned', 'First scanned', 'Times', 'What it is', 'Title', 'Content', 'Code type', 'Note', 'Starred', 'From']];
-  for (const x of items) { const i = info(x); rows.push([new Date(x.at), new Date(x.first), x.times, i.label + (x.unsure ? ' (may be misread)' : ''), i.title, x.text, formatName(x.format), x.note, x.fav ? 'Yes' : '', x.source === 'Photo' ? 'Picture' : x.source]); }
+  for (const x of items) { const i = info(x); rows.push([new Date(x.at), new Date(x.first), x.times, i.label + (x.unsure ? ' (may be misread)' : ''), i.title, x.text, formatName(x.format, x.gs1), x.note, x.fav ? 'Yes' : '', x.source === 'Photo' ? 'Picture' : x.source]); }
   await saveFile(`barquill-codes-${today()}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', spreadsheet('Codes', rows, [17, 17, 8, 22, 36, 48, 13, 30, 9, 10]));
 }
 export function setUp(shared) {

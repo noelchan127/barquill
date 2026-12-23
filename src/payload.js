@@ -107,3 +107,27 @@ export const VALUES = {
   Codabar(raw) { const v = raw.toUpperCase().trim(); if (!v) return need(''); const full = /^[A-D].+[A-D]$/.test(v) ? v : `A${v}B`; return /^[A-D][0-9$:/.+-]{1,50}[A-D]$/.test(full) ? { text: full, note: full !== v ? 'Start and stop letters A and B added.' : '' } : need('Codabar holds digits and - $ : / . + only.'); },
   ITF(raw) { const v = raw.replace(/\s/g, ''); if (!v) return need(''); if (!/^\d{2,60}$/.test(v)) return need('ITF holds 2 to 60 digits.'); return v.length % 2 ? need('ITF needs an even number of digits. Add a 0 at the front.') : { text: v }; },
 };
+
+// ---------------------------------------------------------------- GS1 (cartons, medicines, freight)
+// Written as printed under such codes: each part's number in brackets, then its value, for example (01)…(17)…(10)….
+export const GS1_TYPES = ['Code128', 'QRCode', 'RMQRCode', 'DataMatrix', 'Aztec']; // those the engine can make as GS1
+const GS1 = /^(?:\(\d{2,4}\)[^()]+)+$/;
+// Only what can hardly be anything else counts by itself: a full shipping or product number first. "(03) 5550 0000" is a phone number.
+export const looksGs1 = (text) => GS1.test(text) && /^(?:\(00\)\d{18}|\(0[12]\)\d{14})(?:\(|$)/.test(text);
+export function gs1(raw, format) {
+  const text = raw.trim(); if (!text) return need('');
+  if (!GS1.test(text)) return need('Write each part as its number in brackets, then its value, for example (01)09501101530003(10)ABC123.');
+  for (const [, id, value] of text.matchAll(/\((\d+)\)([^()]+)/g)) {
+    if (!/^[!"%&'*+,./0-9:;<=>?A-Z_a-z-]+$/.test(value)) return need(`Part (${id}) has a space or a character that GS1 codes cannot hold.`);
+    const length = { '00': 18, '01': 14, '02': 14 }[id];
+    if (length) {
+      if (!/^\d+$/.test(value) || value.length !== length) return need(`Part (${id}) needs ${length} digits. This has ${value.length} characters.`);
+      const c = checkDigit(value.slice(0, -1)); if (c !== Number(value.at(-1))) return need(`The last digit of part (${id}) should be ${c}. Check the number for a typing mistake.`);
+    }
+    if (/^1[1-7]$/.test(id) && id !== '14') { // dates; day 00 stands for the whole month
+      const d = /^\d\d(\d\d)(\d\d)$/.exec(value); if (!d || d[1] < '01' || d[1] > '12' || d[2] > '31') return need(`Part (${id}) is a date and needs 6 digits: year, month, day, for example 271231.`);
+    }
+  }
+  if (format === 'Code128' && text.replace(/[()]/g, '').length > 48) return need('A GS1 barcode holds up to 48 characters. Shorten it, or use Data Matrix or a QR code.');
+  return { text };
+}

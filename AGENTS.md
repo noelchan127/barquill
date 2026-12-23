@@ -78,7 +78,7 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri), Android
 - History: All chooses or unchooses only the codes shown; choices hidden by a filter stay and are counted. A note being typed is saved before the details are redrawn (WebKit does not blur on a button tap). Holding the right mouse button does not start choosing.
 - Create saves the code that was on screen when saving began (`remember(x)`), as the Save dialog can stay open while the form changes. Redrawing the form keeps keyboard focus.
 - Contacts that were not vCards already (MECARD) are saved with every field by `vcard()` in `ui.js`. File names use the local date (`today()`). Pictures pasted or dropped close any open dialog first. Android's `/opened/` answers 404 itself.
-- `tests/ui/check.mjs` (2h, 2i) and `tests/review.test.mjs` guard these. Narrow-window checks open a page without `isMobile`, or it counts as a phone.
+- `tests/ui/check.mjs` (2h–2j) and `tests/review.test.mjs` guard these. Narrow-window checks open a page without `isMobile`, or it counts as a phone.
 - Builds show the CI run number next to the version in Settings.
 - UPC-A reads as EAN-13 with a leading zero; `add()` in `main.js` turns it back.
 - "Copy problem report" must never include the contents of scanned codes.
@@ -86,4 +86,7 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri), Android
 - Safari has no canvas `filter`, so `soften()` in `create-view.js` does the blur of the scan verdict there.
 - Several windows of the web version share one database: `history.wrote` tells the others over a `BroadcastChannel`, which then `reload()`. `read()` joins codes that two windows saved separately.
 - `geo:0,0?q=…` is an address or a pin (`latitude,longitude(name)`), not a place in the Atlantic.
-- Not covered yet: GS1 codes are shown with their brackets, `(01)…(10)…`, and "Make this code" makes them as plain text, not as GS1.
+- GS1: the engine gives and takes it with brackets, `(01)…(10)…`, and `gs1` among its options makes it real GS1 (`GS1_TYPES`; not PDF417 or Micro QR). History entries keep `gs1`; it is undefined for those saved up to 1.1.0. `looksGs1()` ticks the box in Create by itself only for a full (00), (01) or (02) number, as "(03) 5550 0000" is a phone number. The scan verdict then asks for a GS1 code back.
+- Photos: the worker answers twice (`part: true` after the quick first pass), as the full-size pass takes most of the time. Only PDF417 waits for the end. Tests must wait for a message that ends in "found".
+- Taps on the result card do not count for `SETTLE` ms after another code took the top place, so that a tap never opens the wrong link.
+- HEIC: the WebView cannot open it. `MainActivity` turns it into JPEG with `ImageDecoder` (Android 9 on) for the photo picker and for shared pictures.
