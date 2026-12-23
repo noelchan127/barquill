@@ -32,7 +32,8 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri), Android
 | `build.mjs` | `npm ci && npm run build` writes the single file `dist/barquill-v<version>.html`, and the copies for Android, Windows (`dist/tauri`) and the web (`dist/pages`) |
 | `android/` | WebView app; `NativeCamera.java` (CameraX picture behind the see-through page, lenses, torch, focus; the page fetches brightness-only frames from `/camera/frame`); bridge `window.BarquillAndroid`; page served by `WebViewAssetLoader`; no INTERNET permission |
 | `desktop/` | Tauri app: `save_file`, `set_theme`, `open_url` (http, https, mailto, tel, sms only); its CSP is in `tauri.conf.json` |
-| `tests/fixtures/` | Test sheet of 14 codes and the script that makes it |
+| `tests/*.test.mjs` | Quick checks without a browser: contents, forms, history, drawn bars, reading; `review.test.mjs` holds faults found in reviews |
+| `tests/fixtures/` | Test sheet of 14 codes and the script that makes it, everyday codes, blurred barcodes, a HEIC photo |
 | `tests/ui/check.mjs` | Scanning, history, creating, themes, no network; run on every build |
 | `tests/ui/browsers.mjs`, `web-update.mjs` | The HTML file and web version in Firefox and WebKit; updating the web version |
 | `tests/smoke/` | `android.sh` on an emulator with a simulated camera; `windows.mjs` on the portable and installed app |
@@ -42,6 +43,12 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri), Android
 2. Push to `main` and wait for the build and its tests.
 3. Run the **Build** workflow on `main` with `release` ticked and the same version. It makes the tag, the release and the web version on GitHub Pages.
 - Links in the app and on the owner's home page point to `/releases/latest`, so they need no change.
+
+## Pending
+Remove an item once it is done.
+- **Slow GS1-128 barcodes:** `code128()` in `bars.js` places a spare digit the same way throughout a code, so GS1-128 with two number-only parts of odd length in a row, such as `(01)09501101530003(10)12345(21)987654321` (about 10 % of random samples), stays "unknown": slow, and it needs 4 matching reads. Choose the place for each run of digits, or find the shortest form as zint does. Compare old and new decisions on simulated pictures, also with one wrong digit, before merging.
+- **Gradle 9 with Android Gradle Plugin 9**, then AndroidX Core 1.17 or later (held back in `.github/dependabot.yml`). A change of its own, not mixed with others and not just before a release.
+- **HEIC on a real phone:** so far tested only on the emulator (shared, and chosen in the photo picker).
 
 ## Never change
 - The Android `applicationId` `io.github.noelchan127.barquill` and the signing key (repository secret `ANDROID_SIGNING_KEY`: `<password>:<keystore in base64>`, alias `barquill`; the owner keeps a backup). Installed copies could not update otherwise.
@@ -80,13 +87,13 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri), Android
 - Contacts that were not vCards already (MECARD) are saved with every field by `vcard()` in `ui.js`. File names use the local date (`today()`). Pictures pasted or dropped close any open dialog first. Android's `/opened/` answers 404 itself.
 - `tests/ui/check.mjs` (2h–2k) and `tests/review.test.mjs` guard these. Narrow-window checks open a page without `isMobile`, or it counts as a phone.
 - Builds show the CI run number next to the version in Settings.
-- UPC-A reads as EAN-13 with a leading zero; `add()` in `main.js` turns it back.
+- UPC-A reads as EAN-13 with a leading zero; `found()` in `scan.js` turns it back.
 - "Copy problem report" must never include the contents of scanned codes.
 - QR codes with anything beyond plain ASCII are made with `eci=UTF-8`. Left alone, the engine picks Latin-1, Windows-1252 or Shift JIS, which ZBar, OpenCV and WeChat's reader got wrong; with it all of them read every sample. The other square codes get it only beyond Latin-1, which is their standard set and keeps them smaller. The scan verdict cannot see this, as the app's own engine reads either.
 - Safari has no canvas `filter`, so `soften()` in `create-view.js` does the blur of the scan verdict there.
 - Several windows of the web version share one database: `history.wrote` tells the others over a `BroadcastChannel`, which then `reload()`. `read()` joins codes that two windows saved separately. Open details follow (`refresh()`); a note is saved only if it was typed in that window.
 - `geo:0,0?q=…` is an address or a pin (`latitude,longitude(name)`), not a place in the Atlantic.
-- GS1: the engine gives and takes it with brackets, `(01)…(10)…`, and `gs1` among its options makes it real GS1 (`GS1_TYPES`; not PDF417 or Micro QR). History entries keep `gs1`; it is undefined for those saved up to 1.1.0. `looksGs1()` ticks the box in Create by itself only for a full (00), (01) or (02) number, as "(03) 5550 0000" is a phone number. The scan verdict then asks for a GS1 code back. To do: `code128()` in `bars.js` treats spare digits the same way throughout, so GS1-128 with two number-only parts of odd length in a row (about 10 % of random samples) stays "unknown", which is slow and needs 4 reads.
+- GS1: the engine gives and takes it with brackets, `(01)…(10)…`, and `gs1` among its options makes it real GS1 (`GS1_TYPES`; not PDF417 or Micro QR). History entries keep `gs1`; it is undefined for those saved up to 1.1.0. `looksGs1()` ticks the box in Create by itself only for a full (00), (01) or (02) number, as "(03) 5550 0000" is a phone number. The scan verdict then asks for a GS1 code back.
 - Photos: the worker answers twice (`part: true` after the quick first pass), as the full-size pass takes most of the time. Only PDF417 waits for the end. Pictures are read one after the other (`queue`). Tests must wait for a message that ends in "found".
 - Taps on the result card do not count for `SETTLE` ms after another code took the top place, so that a tap never opens the wrong link.
 - HEIC: the WebView cannot open it. `MainActivity` turns it into JPEG with `ImageDecoder` (Android 9 on) for the photo picker and for shared pictures, going by how the file begins if the other app does not give its type.
