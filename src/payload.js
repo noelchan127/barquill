@@ -3,12 +3,16 @@ const esc = (s) => s.replace(/([\\;,:"])/g, '\\$1');           // Wi-Fi
 const line = (s) => s.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1'); // vCard and calendar
 const t = (f, k) => (f[k] || '').trim();
 const need = (text) => ({ error: text });
-const number = (s) => s.replace(/[^\d+*#]/g, '');
+// Null if there is anything a phone number cannot have: dropping letters would quietly give another number ("13 CATS" as 13,
+// "… ext 5" with a 5 at the end). Invisible marks that come along when copying are ignored, and so is the (0) in +61 (0)3 ….
+const number = (s) => { const v = s.replace(/\p{Cf}/gu, '').replace(/^(\s*\+\d+\s*)\(0\)/, '$1'); return /[^\d\s+*#().\u2010-\u2015-]/.test(v) ? null : v.replace(/[^\d+*#]/g, ''); };
+const WRONG_NUMBER = 'A phone number can only have digits, spaces and + * # ( ) . or -. Leave out letters and extensions.';
 const stamp = (ms) => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, '');
 
 export const BUILD = {
   link(f) {
     let u = t(f, 'url').replace(/\s/g, '%20'); if (!u) return need(''); // a space would end the link for most scanners
+    if (/^[^\s@/:?#]+@[^\s@/:?#]+\.[^\s@/:?#]+$/.test(u)) return need('That looks like an email address. Choose Email above for that.');
     // "example.com:8080" is a website with a port, not a link of the kind "example.com:".
     if (/^localhost(:\d+)?([/?#]|$)/i.test(u)) u = 'http://' + u; else if (/^[^/?#:@\s]+\.[^/?#:@\s]+:\d+([/?#]|$)/.test(u) || !/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u;
     if (/^(javascript|data|vbscript|file|blob|about):/i.test(u)) return need('That kind of link is blocked by phones and browsers, so it would not open. To store it anyway, use Text.');
@@ -39,8 +43,8 @@ export const BUILD = {
     const q = [['subject', t(f, 'subject')], ['body', t(f, 'body')]].filter((x) => x[1]).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
     return { text: `mailto:${to}${q ? '?' + q : ''}` };
   },
-  phone(f) { const n = number(t(f, 'number')); return n ? { text: 'tel:' + n } : need(''); },
-  sms(f) { const n = number(t(f, 'number')); return n ? { text: `SMSTO:${n}:${t(f, 'body')}` } : need(''); },
+  phone(f) { const n = number(t(f, 'number')); if (n === null) return need(WRONG_NUMBER); return n ? { text: 'tel:' + n } : need(''); },
+  sms(f) { const n = number(t(f, 'number')); if (n === null) return need(WRONG_NUMBER); return n ? { text: `SMSTO:${n}:${t(f, 'body')}` } : need(''); },
   event(f) {
     if (!t(f, 'title') || !f.start) return need('');
     const rows = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', `SUMMARY:${line(t(f, 'title'))}`], end = f.end || f.start;
@@ -79,6 +83,13 @@ function retail(name, length) {
 export function widenUpcE(v) { // UPC-E (8 digits) to the UPC-A it stands for
   const d = v.slice(1, 7), e = d[5];
   return v[0] + (e < '3' ? d.slice(0, 2) + e + '0000' + d.slice(2, 5) : e === '3' ? d.slice(0, 3) + '00000' + d.slice(3, 5) : e === '4' ? d.slice(0, 4) + '00000' + d[4] : d.slice(0, 5) + '0000' + e);
+}
+// The opposite: the eight digits printed under a UPC-E, from its long form (UPC-A, or EAN-13 with a leading zero). Null if there is none.
+export function narrowUpcE(long) {
+  if (!/^0?[01]\d{11}$/.test(long)) return null;
+  const t = long.slice(-12), maker = t.slice(1, 6), item = t.slice(6, 11);
+  const six = /[0-2]00$/.test(maker) && item.startsWith('00') ? maker.slice(0, 2) + item.slice(2) + maker[2] : maker.endsWith('00') && item.startsWith('000') ? maker.slice(0, 3) + item.slice(3) + '3' : maker.endsWith('0') && item.startsWith('0000') ? maker.slice(0, 4) + item[4] + '4' : /^0000[5-9]$/.test(item) ? maker + item[4] : null;
+  return six && t[0] + six + t[11];
 }
 const ascii = (name, ok, hint) => (raw) => (!raw ? need('') : ok.test(raw) ? { text: raw } : need(`${name} holds ${hint}.`));
 export const VALUES = {

@@ -72,8 +72,10 @@ scan.setUp(app); historyView.setUp(app); create.setUp(app); theme();
 const ready = scan.startEngine();
 go('scan');
 ready.then(() => { if (screen === 'scan') scan.enter(); else if (screen === 'create') create.enter(); if (host && host.takeOpened) window.__opened(); }, (e) => { scan.state.error = String(e.message || e); scan.state.failed = true; document.documentElement.classList.add('failed'); $('desk').hidden = true; $('msgText').textContent = 'The scanner could not start on this device. ' + scan.state.error; $('msg').hidden = false; });
-app.history.changed = () => { if (screen === 'history') historyView.render(); };
+app.history.changed = () => { if (screen === 'history') historyView.render(); if (screen === 'settings') settings(); };
+// The web version may be open in several windows at once: each tells the others when it has saved something.
+function keepInStep() { try { const others = new BroadcastChannel('barquill-history'); app.history.wrote = () => others.postMessage('saved'); others.onmessage = () => app.history.reload().catch(() => {}); } catch { /* not possible here */ } }
 (async () => {
-  try { app.history.db = await database(); await app.history.load(); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { app.history.problem = String((e && e.message) || e); app.history.changed(); }
+  try { app.history.db = await database(); await app.history.load(); keepInStep(); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { app.history.problem = String((e && e.message) || e); app.history.changed(); }
   window.__barquill.loaded = true;
 })();

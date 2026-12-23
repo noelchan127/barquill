@@ -10,10 +10,11 @@ export const load = (k) => { try { return localStorage.getItem(k); } catch { ret
 export const save = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 
 let toastTimer;
-export function toast(text, action, run) {
+export function toast(text, action, run, ms = action ? 7000 : Math.max(2400, text.length * 60)) {
   // An open dialog covers the rest of the page, so the message goes inside it.
+  // Long messages stay long enough to be read.
   const t = $('toast'); (document.querySelector('dialog[open]') || document.body).append(t); t.replaceChildren(el('span', '', text)); if (action) t.append(button(action, () => { t.hidden = true; run(); }, 'link'));
-  t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, action ? 7000 : 2400);
+  t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
 // Short tick for buttons, a stronger one for a scanned code. The phone's own touch-feedback setting still applies.
 export const buzz = (kind) => { if (host) host.haptic(kind); else if (navigator.vibrate) navigator.vibrate(kind === 'scan' ? 40 : 10); };
@@ -64,7 +65,7 @@ export function act(a, text) {
   else if (a.type === 'email') go(`mailto:${e(a.to || '').replace(/%40/g, '@')}?subject=${e(a.subject || '')}&body=${e(a.body || '')}`);
   else if (a.type === 'phone') go('tel:' + a.number.replace(/[^\d+*#,;]/g, ''));
   else if (a.type === 'sms') go(`sms:${a.number.replace(/[^\d+]/g, '')}?body=${e(a.body || '')}`);
-  else if (a.type === 'place') go(`https://www.openstreetmap.org/?mlat=${a.lat}&mlon=${a.lon}#map=17/${a.lat}/${a.lon}`);
+  else if (a.type === 'place') go(!Number(a.lat) && !Number(a.lon) && a.place ? `https://www.openstreetmap.org/search?query=${e(a.place)}` : `https://www.openstreetmap.org/?mlat=${a.lat}&mlon=${a.lon}#map=17/${a.lat}/${a.lon}`);
   else if (a.type === 'contact') saveFile('contact.vcf', 'text/vcard', /^begin:vcard/i.test(text.trim()) ? text : vcard(a));
   else if (a.type === 'event') saveFile('event.ics', 'text/calendar', /^begin:vcalendar/i.test(text.trim()) ? text : `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Barquill//EN\r\n${text.trim()}\r\nEND:VCALENDAR\r\n`);
 }

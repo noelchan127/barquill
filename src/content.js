@@ -104,7 +104,7 @@ function duration(value) {
 function event(text) {
   const body = /BEGIN:VEVENT([\s\S]*?)(?:END:VEVENT|$)/i.exec(text);
   if (!body) return null;
-  const rows = contentLines(body[1]), row = (n) => rows.find((r) => r.name === n), get = (n) => unescape((row(n) || { value: '' }).value);
+  const rows = contentLines(body[1].replace(/BEGIN:VALARM[\s\S]*?(?:END:VALARM|$)/gi, '')), row = (n) => rows.find((r) => r.name === n), get = (n) => unescape((row(n) || { value: '' }).value);
   const start = calendarTime(row('DTSTART')), day = 86400000;
   if (!start) return null;
   const end = calendarTime(row('DTEND')) || { ms: start.ms + (duration((row('DURATION') || {}).value) || (start.day ? day : 0)) };
@@ -150,8 +150,12 @@ function recognise(text) {
   if ((m = /^(?:sms|smsto|mms|mmsto):([+\d\s().-]+)(?:([:?&])(.*))?$/is.exec(text))) { const tail = m[3] || '', body = m[2] === ':' || !tail.includes('=') ? tail : query(tail).body || ''; return { kind: 'sms', label: 'Text message', title: m[1].trim(), lines: keep([['Message', body]]), act: { type: 'sms', label: 'Write message', number: m[1].trim(), body } }; }
   if ((m = /^geo:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)[^?]*(?:\?(.*))?$/i.exec(text))) {
     if (Math.abs(m[1]) > 90 || Math.abs(m[2]) > 180) return null;
-    const place = (query(m[3]).q || '').replace(/\+/g, ' ');
-    return { kind: 'place', label: 'Location', title: place || `${m[1]}, ${m[2]}`, lines: place ? [['Position', `${m[1]}, ${m[2]}`]] : [], act: { type: 'place', label: 'Show on map', lat: m[1], lon: m[2], place } };
+    // A plus is a space there; a real plus is written %2B. "geo:0,0?q=…" is how Android asks for an address, or for a pin given
+    // as "latitude,longitude(name)", with no position of its own.
+    let [, lat, lon] = m, place = decode((/(?:^|&)q=([^&]*)/i.exec(m[3] || '') || ['', ''])[1].replace(/\+/g, ' ')).trim(), nowhere = !Number(lat) && !Number(lon) && !!place;
+    const pin = nowhere && /^(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)\s*(?:\((.*)\))?$/s.exec(place);
+    if (pin && Math.abs(pin[1]) <= 90 && Math.abs(pin[2]) <= 180) { [, lat, lon] = pin; place = (pin[3] || '').trim(); nowhere = false; }
+    return { kind: 'place', label: 'Location', title: place || `${lat}, ${lon}`, lines: place && !nowhere ? [['Position', `${lat}, ${lon}`]] : [], act: { type: 'place', label: 'Show on map', lat, lon, place } };
   }
   if ((m = /^otpauth:\/\/(?:totp|hotp)\/([^?]*)\?(.*)$/i.exec(text))) { const q = query(m[2]); return { kind: 'otp', label: 'Two-step login code', title: q.issuer || decode(m[1]), lines: keep([['Account', decode(m[1])], ['Secret key', q.secret, true]]), note: 'Scan this in your authenticator app. Anyone with the key can make your login codes.' }; }
   if (/^(https?:\/\/|www\.|urlto:)/i.test(text)) return link(text);

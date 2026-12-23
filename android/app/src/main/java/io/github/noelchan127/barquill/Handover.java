@@ -58,6 +58,8 @@ final class Handover {
                         + "?subject=" + Uri.encode(o.optString("subject")) + "&body=" + Uri.encode(o.optString("body"))));
             case "place": {
                 String at = o.getString("lat") + "," + o.getString("lon"), name = o.optString("place");
+                // An address without a position ("geo:0,0?q=…"): let the map search for it.
+                if (!name.isEmpty() && Double.parseDouble(o.getString("lat")) == 0 && Double.parseDouble(o.getString("lon")) == 0) return new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(name)));
                 return new Intent(Intent.ACTION_VIEW, Uri.parse("geo:" + at + "?q=" + at + (name.isEmpty() ? "" : "(" + Uri.encode(name) + ")")));
             }
             case "event":

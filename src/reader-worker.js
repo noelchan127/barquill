@@ -48,8 +48,9 @@ self.onmessage = async ({ data }) => {
       self.postMessage({ id, ok: true, ...r });
     } else if (type === 'photo') {
       // Whole photo first; big photos are tried at full size too, because small codes vanish when shrunk.
-      let r = await read(data.bitmap, null, 2000);
+      let r = { ms: 0, codes: [] };
       const add = (more) => { const seen = new Set(r.codes.map((c) => c.format + '\n' + c.text)); r = { ms: r.ms + more.ms, codes: r.codes.concat(more.codes.filter((c) => !seen.has(c.format + '\n' + c.text) && seen.add(c.format + '\n' + c.text))) }; };
+      add(await read(data.bitmap, null, 2000)); // the same code twice in one picture counts once
       const big = Math.max(data.bitmap.width, data.bitmap.height);
       if (big > 2000) {
         add(await read(data.bitmap, null, 6000));

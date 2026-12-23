@@ -1,4 +1,6 @@
 // Draws the bars a barcode should have, as 1s and 0s at STEP samples per thin bar, for checking what the engine read.
+import { narrowUpcE } from './payload.js';
+
 export const STEP = 4;
 const L = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'];
 const PARITY = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'];
@@ -13,11 +15,7 @@ function retail(format, text) {
   }
   if (format === 'EAN8' && /^\d{8}$/.test(text)) return '101' + [...text.slice(0, 4)].map((d) => L[d]).join('') + '01010' + [...text.slice(4)].map((d) => R[d]).join('') + '101';
   // The engine gives UPC-E in its long form (EAN-13 digits); squeeze it back to the eight that are printed.
-  if (format === 'UPCE' && /^0?[01]\d{11}$/.test(text)) {
-    const t = text.slice(-12), maker = t.slice(1, 6), item = t.slice(6, 11);
-    const six = /[0-2]00$/.test(maker) && item.startsWith('00') ? maker.slice(0, 2) + item.slice(2) + maker[2] : maker.endsWith('00') && item.startsWith('000') ? maker.slice(0, 3) + item.slice(3) + '3' : maker.endsWith('0') && item.startsWith('0000') ? maker.slice(0, 4) + item[4] + '4' : /^0000[5-9]$/.test(item) ? maker + item[4] : null;
-    return six && retail('UPCE', t[0] + six + t[11]);
-  }
+  if (format === 'UPCE' && text.length > 8) { const short = narrowUpcE(text); return short && retail('UPCE', short); }
   if (format === 'UPCE' && /^[01]\d{7}$/.test(text)) {
     const p = ['GGGLLL', 'GGLGLL', 'GGLLGL', 'GGLLLG', 'GLGGLL', 'GLLGGL', 'GLLLGG', 'GLGLGL', 'GLGLLG', 'GLLGLG'][text[7]], even = text[0] === '0';
     return '101' + [...text.slice(1, 7)].map((d, i) => ((p[i] === 'L') === even ? L : G)[d]).join('') + '010101';

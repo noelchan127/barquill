@@ -376,4 +376,25 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   for (const f of [png, svg]) { await p.evaluate(() => { document.querySelector('#cardClose').click(); }); await p.setInputFiles('#file', f); await p.waitForFunction(() => window.__barquill.state.session.length, null, { timeout: 15000 }).catch(() => {}); check((await results(p))[0]?.text === 'https://example.com/menu', `saved ${f.slice(-3).toUpperCase()} with a logo scans`); }
   check(!problems.length, 'no page errors ' + problems.join(' | ')); check(!network.length, 'no network requests ' + network.join(' ')); await browser.close();
 }
+{ // 2i. The faults found in the review of 1.1.0
+  const browser = await chromium.launch({ executablePath: chrome }), ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } }), p = await ctx.newPage(), problems = [];
+  p.on('pageerror', (e) => problems.push(e.message));
+  // What is sent to the engine to be made, and a browser that cannot blur on a canvas (Safari)
+  await p.addInitScript(() => { const W = window.Worker; window.Worker = function (u) { const me = new W(u), post = me.postMessage.bind(me); me.postMessage = (m, t) => { if (m.type === 'make') window.asked = m.options; post(m, t); }; return me; }; delete CanvasRenderingContext2D.prototype.filter; const put = CanvasRenderingContext2D.prototype.putImageData; window.puts = 0; CanvasRenderingContext2D.prototype.putImageData = function (...a) { window.puts++; return put.apply(this, a); }; });
+  await p.goto(url); await ready(p); await p.click('#to-create'); await p.click('#kinds button:has-text("Text")');
+  const made = async (text) => { await p.fill('#fields [name=text]', text); await p.waitForTimeout(300); await p.waitForFunction(() => /good|risky|bad/.test(document.querySelector('#verdict').className), null, { timeout: 30000 }).catch(() => {}); return p.evaluate(() => [document.querySelector('#verdict').dataset.result, window.asked.every((o) => o.includes('eci=UTF-8')), window.puts]); };
+  const plain = await made('Plain text'), accents = await made('25 °C – café');
+  check(plain[0] === 'Reliable' && !plain[1] && accents[0] === 'Reliable' && accents[1], `create: accents and signs are marked as UTF-8, plain text is not (${plain}; ${accents})`);
+  check(plain[2] >= 5, `create: without the browser's own blur, the blurred looks are still blurred (${plain[2]})`);
+  // The same code twice in one picture
+  const twice = await p.evaluate(async () => { const c = document.querySelector('#preview canvas'), d = document.createElement('canvas'); d.width = c.width * 2; d.height = c.height; const g = d.getContext('2d'); g.drawImage(c, 0, 0); g.drawImage(c, c.width, 0); return [...new Uint8Array(await (await new Promise((r) => d.toBlob(r))).arrayBuffer())]; });
+  await p.click('#to-scan'); await p.setInputFiles('#file', { name: 'twice.png', mimeType: 'image/png', buffer: Buffer.from(twice) }); await p.waitForFunction(() => /found/.test(document.querySelector('#toast').textContent), null, { timeout: 30000 }).catch(() => {});
+  check(await p.textContent('#toast') === '1 code found' && await p.evaluate(() => window.__barquill.app.history.items[0].times) === 1, 'the same code twice in one picture counts once: ' + await p.textContent('#toast'));
+  // Two windows
+  const q = await ctx.newPage(); await q.goto(url); await ready(q); await p.evaluate(() => { window.__barquill.app.history.add({ text: 'from the first window', format: 'QRCode', source: 'Photo' }); });
+  const sees = await q.waitForFunction(() => window.__barquill.app.history.items.some((x) => x.text === 'from the first window'), null, { timeout: 5000 }).then(() => true, () => false);
+  await q.evaluate(() => { const h = window.__barquill.app.history; h.remove(h.items.filter((x) => x.text === 'from the first window').map((x) => x.id)); }); const gone = await p.waitForFunction(() => !window.__barquill.app.history.items.some((x) => x.text === 'from the first window'), null, { timeout: 5000 }).then(() => true, () => false);
+  check(sees && gone, `history: two windows keep in step (${sees}, ${gone})`);
+  check(!problems.length, 'no page errors ' + problems.join(' | ')); await browser.close();
+}
 process.exit(failed ? 1 : 0);
