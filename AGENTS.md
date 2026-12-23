@@ -47,7 +47,7 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri), Android
 ## Pending
 Remove an item once it is done.
 - **Slow GS1-128 barcodes:** `code128()` in `bars.js` places a spare digit the same way throughout a code, so GS1-128 with two number-only parts of odd length in a row, such as `(01)09501101530003(10)12345(21)987654321` (about 10 % of random samples), stays "unknown": slow, and it needs 4 matching reads. Choose the place for each run of digits, or find the shortest form as zint does. Compare old and new decisions on simulated pictures, also with one wrong digit, before merging.
-- **Gradle 9 with Android Gradle Plugin 9**, then AndroidX Core 1.17 or later (held back in `.github/dependabot.yml`). A change of its own, not mixed with others and not just before a release.
+- **Gradle 9 (in `android/gradle/wrapper`, version and checksum) with Android Gradle Plugin 9**, then AndroidX Core 1.17 or later (held back in `.github/dependabot.yml`). A change of its own, not mixed with others and not just before a release.
 - **HEIC on a real phone:** so far tested only on the emulator (shared, and chosen in the photo picker).
 
 ## Never change
@@ -86,6 +86,7 @@ Remove an item once it is done.
 - Create saves the code that was on screen when saving began (`remember(x)`), as the Save dialog can stay open while the form changes. Redrawing the form keeps keyboard focus.
 - Contacts that were not vCards already (MECARD) are saved with every field by `vcard()` in `ui.js`. File names use the local date (`today()`). Pictures pasted or dropped close any open dialog first. Android's `/opened/` answers 404 itself.
 - `tests/ui/check.mjs` (2h–2k) and `tests/review.test.mjs` guard these. Narrow-window checks open a page without `isMobile`, or it counts as a phone.
+- The Gradle wrapper also tells GitHub's CodeQL scan which Gradle to use; without it the scan picked one too old for the Android plugin and could not see the libraries.
 - Builds show the CI run number next to the version in Settings.
 - UPC-A reads as EAN-13 with a leading zero; `found()` in `scan.js` turns it back.
 - "Copy problem report" must never include the contents of scanned codes.

@@ -62,7 +62,7 @@ GitHub Actions builds and tests every edition on each push to `main` (`.github/w
 |---|---|---|
 | `src/`, `build.mjs`, `web/` | The page | `npm ci && npm run build` → `dist/` |
 | `desktop/` | Windows app ([Tauri](https://tauri.app/)) | `cd desktop && npm ci && npx tauri build --bundles nsis` (after the page) |
-| `android/` | Android app (WebView and CameraX) | Copy `dist/android/index.html` to `android/app/src/main/assets/`, then `gradle assembleRelease` in `android/` |
+| `android/` | Android app (WebView and CameraX) | Copy `dist/android/index.html` to `android/app/src/main/assets/`, then `./gradlew assembleRelease` in `android/` |
 
 `AGENTS.md` describes how the parts fit together.
 
