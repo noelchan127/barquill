@@ -1,3 +1,5 @@
+import { narrowUpcE } from './payload.js';
+
 // The saved history. Everything is kept in memory for speed and written to the browser's own database straight away.
 const DB = 'barquill', STORE = 'codes';
 const key = (x) => x.format + '\n' + x.text;
@@ -21,21 +23,33 @@ const time = (v) => (Number.isFinite(v) && v > 0 && v < 8.64e15 ? v : null);
 // Anything read from a file or the database is checked before use.
 export function clean(x) {
   if (!x || typeof x !== 'object' || typeof x.text !== 'string' || !x.text || x.text.length > 20000 || !str(x.format, 40)) return null;
-  const at = time(x.at) || time(x.first) || Date.now();
-  return { id: str(x.id, 80) || newId(), text: x.text, format: str(x.format, 40), source: ['Camera', 'Photo', 'Created'].includes(x.source) ? x.source : 'Camera', first: Math.min(time(x.first) || at, at), at, times: Math.max(1, Math.min(1e6, Math.floor(x.times) || 1)), note: str(x.note, 5000), fav: x.fav === true, unsure: x.unsure === true };
+  const at = time(x.at) || time(x.first) || Date.now(), format = str(x.format, 40);
+  return { id: str(x.id, 80) || newId(), text: (format === 'UPCE' && narrowUpcE(x.text)) || x.text, format, source: ['Camera', 'Photo', 'Created'].includes(x.source) ? x.source : 'Camera', first: Math.min(time(x.first) || at, at), at, times: Math.max(1, Math.min(1e6, Math.floor(x.times) || 1)), note: str(x.note, 5000), fav: x.fav === true, unsure: x.unsure === true };
 }
 
+const join = (old, x) => Object.assign(old, { first: Math.min(old.first, x.first), at: Math.max(old.at, x.at), times: Math.max(old.times, x.times), note: old.note || x.note, fav: old.fav || x.fav });
+
 export class History {
-  constructor(db) { this.db = db; this.items = []; this.byKey = new Map(); this.problem = ''; this.changed = () => {}; }
+  constructor(db) { this.db = db; this.items = []; this.byKey = new Map(); this.problem = ''; this.edits = 0; this.changed = () => {}; this.wrote = () => {}; }
   async load() {
     if (!this.db) return;
     const waiting = this.items; // scanned while the database was still opening
-    this.items = (await this.db.all()).map(clean).filter(Boolean); this.index();
+    await this.read();
     for (const w of waiting) this.merge([w]);
     this.changed();
   }
+  // Another window of the web version changed the history: take over what it saved. Read again if something changed here meanwhile.
+  async reload() { if (!this.db) return; let before; do { before = this.edits; await this.read(() => before === this.edits); } while (before !== this.edits); this.changed(); }
+  async read(still = () => true) {
+    const all = (await this.db.all()).map(clean).filter(Boolean); if (!still()) return;
+    // Two windows could each have saved the same code. Keep one of them, with everything both know.
+    const one = new Map(), extra = [], mended = new Set();
+    for (const x of all) { const old = one.get(key(x)); if (!old) { one.set(key(x), x); continue; } join(old, x); if (x.note && !old.note.includes(x.note)) old.note = (old.note + '\n' + x.note).slice(0, 5000); mended.add(old); extra.push(x.id); }
+    this.items = [...one.values()]; this.index();
+    if (extra.length) this.write((d) => Promise.all([d.put([...mended]), d.remove(extra)]));
+  }
   index() { this.items.sort((a, b) => b.at - a.at); this.byKey = new Map(this.items.map((i) => [key(i), i])); }
-  write(work) { if (this.db) work(this.db).catch((e) => { this.problem = String((e && e.message) || e); this.changed(); }); }
+  write(work) { this.edits++; if (this.db) work(this.db).then(() => this.wrote()).catch((e) => { this.problem = String((e && e.message) || e); this.changed(); }); }
   find(x) { return this.byKey.get(key(x)); }
   // A code scanned before moves to the top and counts up, keeping its note and star.
   add(x, now = Date.now()) {
@@ -56,7 +70,7 @@ export class History {
     for (const raw of list) {
       const x = clean(raw); if (!x) continue;
       const old = this.find(x);
-      if (old) { Object.assign(old, { first: Math.min(old.first, x.first), at: Math.max(old.at, x.at), times: Math.max(old.times, x.times), note: old.note || x.note, fav: old.fav || x.fav }); touched.push(old); continue; }
+      if (old) { join(old, x); touched.push(old); continue; }
       if (ids.has(x.id)) x.id = newId(); ids.add(x.id);
       this.items.push(x); this.byKey.set(key(x), x); touched.push(x); added++;
     }

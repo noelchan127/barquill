@@ -1,6 +1,7 @@
 // The Scan screen: live camera, pictures, the screen itself, and the card that shows what was found.
 import { $, el, icon, button, toast, buzz, load, save, host, native, desk } from './ui.js';
 import { body, actions, formatName } from './result.js';
+import { narrowUpcE } from './payload.js';
 
 const video = $('video'), overlay = $('overlay');
 export const state = { stream: null, track: null, caps: {}, running: false, error: '', session: [], ms: [], frames: 0, since: 0, size: null, pending: new Map(), wanted: false };
@@ -264,9 +265,9 @@ function draw(codes, part) {
 
 // ---------------------------------------------------------------- what was found
 function found(c, source, again) {
-  // A UPC-A code is read as an EAN-13 with a leading zero; show it the way it is printed.
+  // A UPC-A code is read as an EAN-13 with a leading zero, and a UPC-E in its long form; show both the way they are printed.
   let x = { key: c.format + '\n' + c.text, text: c.text, format: c.format, source, unsure: itfUnsure(c) || !!c.unsure };
-  if (x.format === 'EAN13' && /^0\d{12}$/.test(x.text)) x = { ...x, format: 'UPCA', text: x.text.slice(1) };
+  if (x.format === 'EAN13' && /^0\d{12}$/.test(x.text)) x = { ...x, format: 'UPCA', text: x.text.slice(1) }; else if (x.format === 'UPCE') x.text = narrowUpcE(x.text) || x.text;
   if (app.saving() && !again) app.history.add(x);
   state.session = [x, ...state.session.filter((s) => s.text !== x.text || s.format !== x.format)].slice(0, 100);
   if (source === 'Camera') buzz('scan'); // pictures buzz once, when done
@@ -299,7 +300,7 @@ async function openPicture(f) {
 }
 export async function scanPictures(files) {
   if (state.failed) { toast('The scanner could not start on this device.'); return 0; }
-  let count = 0; toast('Reading the picture…');
+  let count = 0; toast('Reading the picture…', null, null, 60000); // until the answer replaces it
   for (const f of files) {
     try {
       const bitmap = f instanceof ImageBitmap ? f : await openPicture(f), r = await ask({ type: 'photo', bitmap }, [bitmap]);

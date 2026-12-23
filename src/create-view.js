@@ -61,7 +61,10 @@ async function make() {
   if (r.error !== undefined) { nothing(r.error || { barcode: 'Type a number to see the barcode.' }[kind] || 'Fill in the form to see the code.', !!r.error); return; }
   const levels = LEVELS[fmt], hasLogo = logo && fmt === 'QRCode', extra = fmt === 'DataMatrix' ? 'forceSquare' : '';
   const tries = !levels ? [extra] : level !== 'auto' ? ['ecLevel=' + level] : hasLogo ? ['ecLevel=H', 'ecLevel=Q'] : fmt === 'QRCode' ? ['ecLevel=M', 'ecLevel=Q', 'ecLevel=H', 'ecLevel=L'] : fmt === 'RMQRCode' ? ['ecLevel=M', 'ecLevel=H'] : [''];
-  let out; try { out = (await ask({ type: 'make', text: r.text, format: fmt === 'ITF14' ? 'ITF' : fmt, options: tries })).made; } catch (e) { out = [{ error: String(e.message || e) }]; }
+  // Accents, curly quotes, ° and the like: say in the code that it is UTF-8. Otherwise the engine picks an older character set,
+  // which other scanners take for another one (°C came out as a Chinese character).
+  const letters = fmt === 'QRCode' && /[^\x00-\x7f]/.test(r.text) ? ',eci=UTF-8' : '';
+  let out; try { out = (await ask({ type: 'make', text: r.text, format: fmt === 'ITF14' ? 'ITF' : fmt, options: tries.map((o) => o + letters) })).made; } catch (e) { out = [{ error: String(e.message || e) }]; }
   if (mine !== turn) return;
   // Automatic: start from medium and take any stronger level that makes the code no bigger.
   let pick = out.findIndex((m) => !m.error); if (pick < 0) { nothing(tooMuch(fmt, out[0].error), true); return; }
@@ -86,10 +89,17 @@ function trim(g, isLinear) {
 // Limits measured so that every clean code type passes and codes weakened by a logo, colours or size do not. "small" may
 // pass at either of two sizes: one exact size can clash with the picture's pixels, which a moving hand never does for long.
 const at = (px, blur, dim, tilt) => (m) => spoil(toCanvas(m, 6), px / 6, blur, dim, tilt);
-const TESTS = [['plain', [(m) => toCanvas(m, 6)]], ['small', [at(2.3, 0.5), at(2, 0.5)]], ['blurred', [at(4, 1.2)]], ['dim', [at(4, 0.8, true)]], ['tilted', [(m) => at(4, 0.6, false, made.format === 'PDF417' ? 0.05 : 0.1)(m)]]] // PDF417 is read in long lines, so every scanner needs it held straight;
+const TESTS = [['plain', [(m) => toCanvas(m, 6)]], ['small', [at(2.3, 0.5), at(2, 0.5)]], ['blurred', [at(4, 1.2)]], ['dim', [at(4, 0.8, true)]], ['tilted', [(m) => at(4, 0.6, false, made.format === 'PDF417' ? 0.05 : 0.1)(m)]]]; // PDF417 is read in long lines, so every scanner needs it held straight
+// Safari cannot blur on a canvas by itself, so there it is worked out here (the same bell curve, sideways and then down).
+function soften(g, w, h, blur) {
+  const reach = Math.ceil(blur * 3), k = Array.from({ length: 2 * reach + 1 }, (_, i) => Math.exp(-(((i - reach) / blur) ** 2) / 2)), sum = k.reduce((a, b) => a + b);
+  g.setTransform(1, 0, 0, 1, 0, 0); const d = g.getImageData(0, 0, w, h), a = d.data, b = new Float32Array(a.length);
+  const pass = (from, to, step, along, across, lines) => { for (let l = 0; l < lines; l++) for (let i = 0; i < along; i++) for (let c = 0; c < 3; c++) { let v = 0; for (let j = -reach; j <= reach; j++) v += from[l * across + Math.min(along - 1, Math.max(0, i + j)) * step + c] * k[j + reach]; to[l * across + i * step + c] = v / sum; } };
+  pass(a, b, 4, w, w * 4, h); pass(b, a, w * 4, h, 4, w); g.putImageData(d, 0, 0);
+}
 function spoil(src, scale, blur, dim, tilt = 0) {
   const c = document.createElement('canvas'), pad = 20, w = src.width * scale, h = src.height * scale, over = tilt ? Math.ceil((w + h) * 0.12) : 0; c.width = Math.ceil(w + 2 * (pad + over)); c.height = Math.ceil(h + 2 * (pad + over)); const g = c.getContext('2d');
-  g.fillStyle = model.bg; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; if ('filter' in g) g.filter = `blur(${blur}px)`; g.translate(c.width / 2, c.height / 2); g.rotate(tilt); g.drawImage(src, -w / 2, -h / 2, w, h);
+  g.fillStyle = model.bg; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; const own = 'filter' in g; if (own) g.filter = `blur(${blur}px)`; g.translate(c.width / 2, c.height / 2); g.rotate(tilt); g.drawImage(src, -w / 2, -h / 2, w, h); if (!own) soften(g, c.width, c.height, blur);
   if (dim) { g.setTransform(1, 0, 0, 1, 0, 0); if ('filter' in g) g.filter = 'none'; const d = g.getImageData(0, 0, c.width, c.height); let z = 7; for (let i = 0; i < d.data.length; i += 4) { z = (z * 1103515245 + 12345) & 0x7fffffff; const n = ((z >> 12) % 17) - 8; for (let k = 0; k < 3; k++) d.data[i + k] = d.data[i + k] * 0.42 + 55 + n; } g.putImageData(d, 0, 0); }
   return c;
 }
