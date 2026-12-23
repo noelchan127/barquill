@@ -63,6 +63,17 @@ echo "picture id: $id"
 adb shell am start -a android.intent.action.SEND -d "content://media/external/images/media/$id" -t image/png --eu android.intent.extra.STREAM "content://media/external/images/media/$id" --grant-read-uri-permission -n $PKG/io.github.noelchan127.barquill.MainActivity
 seen 'codes found' || { log; fail "A shared picture was not scanned"; }
 shot shared; echo "::notice::ok Android: picture shared from the gallery scanned ($(grep -o '[0-9]* codes found' results/ui.xml | head -1))"
+# A "High efficiency" photo (HEIC), which the WebView cannot open by itself: shared, then chosen in the photo picker.
+adb push tests/fixtures/photo.heic /sdcard/Pictures/photo.heic >/dev/null
+adb shell content call --uri content://media --method scan_file --arg /storage/emulated/0/Pictures/photo.heic >/dev/null; sleep 2
+id=$(adb shell content query --uri content://media/external/images/media --projection _id:mime_type | grep heic | grep -o '_id=[0-9]*' | tail -1 | cut -d= -f2)
+adb shell am start -a android.intent.action.SEND -d "content://media/external/images/media/$id" -t image/heic --eu android.intent.extra.STREAM "content://media/external/images/media/$id" --grant-read-uri-permission -n $PKG/io.github.noelchan127.barquill.MainActivity
+seen 'heic.example.com' || { log; fail "A shared HEIC photo was not scanned"; }
+shot heic; echo "::notice::ok Android: HEIC photo scanned"
+adb shell am force-stop $PKG; adb shell am start -W -n $PKG/io.github.noelchan127.barquill.MainActivity; seen 'Camera on, looking for codes' 40 || { log; fail "The app did not start again"; }
+picked=no; tap 'Scan a photo' || true; sleep 5; dump; shot picker
+if tap 'Photo taken[^"]*' || tap 'Media taken[^"]*'; then sleep 2; dump; tap 'Add[^"]*' || tap 'Done' || true; seen 'heic.example.com' 8 && picked=yes; shot picked; fi
+[ $picked = yes ] && echo "::notice::ok Android: HEIC photo chosen in the photo picker scanned" || echo "::warning::Android: the photo picker could not be tested: $(grep -o '\(text\|content-desc\)="[^"]\+"' results/ui.xml | head -30 | tr '\n' ' ')"
 log; # Only this app's crashes count: the tool that reads the screen sometimes crashes by itself.
 ! grep -q -E "AndroidRuntime: Process: $PKG|Fatal signal.*barquill|am_crash.*$PKG" results/logcat.txt || fail "The app crashed"
 echo "::notice::ok Android: no crashes"

@@ -13,7 +13,9 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.ImageDecoder;
 import android.net.Uri;
 import android.os.Build;
 import android.hardware.display.DisplayManager;
@@ -53,6 +55,7 @@ import androidx.webkit.WebViewClientCompat;
 import org.json.JSONArray;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
@@ -105,8 +108,55 @@ public class MainActivity extends ComponentActivity {
             new ActivityResultContracts.OpenDocument(), uri -> picked(uri == null ? new ArrayList<>() : List.of(uri)));
 
     private void picked(List<Uri> uris) {
-        if (photoCallback != null) photoCallback.onReceiveValue(uris.toArray(new Uri[0]));
+        ValueCallback<Uri[]> answer = photoCallback;
         photoCallback = null;
+        if (answer == null) return;
+        boolean convert = false;
+        for (Uri u : uris) convert |= isHeic(u);
+        if (!convert) { answer.onReceiveValue(uris.toArray(new Uri[0])); return; }
+        // Takes a moment for large photos, so not on the thread that draws the screen.
+        new Thread(() -> {
+            File dir = new File(getCacheDir(), "converted");
+            File[] old = dir.listFiles();
+            if (old != null) for (File f : old) f.delete();
+            dir.mkdirs();
+            Uri[] out = new Uri[uris.size()];
+            for (int i = 0; i < out.length; i++) {
+                out[i] = uris.get(i);
+                byte[] jpeg = isHeic(out[i]) ? jpegOf(out[i]) : null;
+                if (jpeg == null) continue; // the page then says that it cannot open it
+                File f = new File(dir, i + ".jpg");
+                try (FileOutputStream to = new FileOutputStream(f)) {
+                    to.write(jpeg);
+                    out[i] = FileProvider.getUriForFile(this, getPackageName() + ".files", f);
+                } catch (Exception ignored) { }
+            }
+            runOnUiThread(() -> answer.onReceiveValue(out));
+        }).start();
+    }
+
+    // "High efficiency" photos (HEIC), which Android can open but the WebView cannot. They reach the page as JPEG.
+    private boolean isHeic(Uri u) {
+        try {
+            String type = getContentResolver().getType(u);
+            return Build.VERSION.SDK_INT >= 28 && type != null && type.toLowerCase(java.util.Locale.ROOT).startsWith("image/hei");
+        } catch (Exception e) { return false; }
+    }
+
+    /** The picture as JPEG, turned upright and at most 24 megapixels (as the page would use it); null if it cannot be opened. */
+    @androidx.annotation.RequiresApi(28)
+    private byte[] jpegOf(Uri u) {
+        try {
+            Bitmap b = ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(), u), (decoder, about, source) -> {
+                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                double k = Math.sqrt(24e6 / ((double) about.getSize().getWidth() * about.getSize().getHeight()));
+                if (k < 1) decoder.setTargetSize((int) (about.getSize().getWidth() * k), (int) (about.getSize().getHeight() * k));
+            });
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.JPEG, 95, out);
+            b.recycle();
+            return out.toByteArray();
+        } catch (Exception | OutOfMemoryError e) { return null; }
     }
 
     // Saving: Android's own "Save to" screen, where the user picks the folder and name.
@@ -156,6 +206,8 @@ public class MainActivity extends ComponentActivity {
             synchronized (opened) { u = opened.get(Integer.parseInt(path)); }
             // Only content the sharing app offers, never a path into this app's own files.
             if (u == null || !"content".equals(u.getScheme())) return notFound();
+            byte[] jpeg = isHeic(u) ? jpegOf(u) : null;
+            if (jpeg != null) return new WebResourceResponse("image/jpeg", null, new ByteArrayInputStream(jpeg));
             String type = getContentResolver().getType(u);
             return new WebResourceResponse(type == null ? "application/octet-stream" : type, null, getContentResolver().openInputStream(u));
         } catch (Exception e) { return notFound(); }

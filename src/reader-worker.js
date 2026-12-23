@@ -51,6 +51,8 @@ self.onmessage = async ({ data }) => {
       let r = { ms: 0, codes: [] };
       const add = (more) => { const seen = new Set(r.codes.map((c) => c.format + '\n' + c.text)); r = { ms: r.ms + more.ms, codes: r.codes.concat(more.codes.filter((c) => !seen.has(c.format + '\n' + c.text) && seen.add(c.format + '\n' + c.text))) }; };
       add(await read(data.bitmap, null, 2000)); // the same code twice in one picture counts once
+      // The other passes take most of the time, so what is certain already is shown meanwhile.
+      const early = r.codes.filter((c) => !c.format.includes('PDF417') || c.checked === 'yes'); if (early.length) self.postMessage({ id, ok: true, part: true, codes: early });
       const big = Math.max(data.bitmap.width, data.bitmap.height);
       if (big > 2000) {
         add(await read(data.bitmap, null, 6000));
@@ -72,7 +74,7 @@ self.onmessage = async ({ data }) => {
       }
       self.postMessage({ id, ok: true, made });
     } else if (type === 'check') {
-      const { image } = pixels(data.bitmap, null, 4000), found = await readBarcodes(image, { ...PHOTO, textMode: 'Plain' });
+      const { image } = pixels(data.bitmap, null, 4000), found = (await readBarcodes(image, { ...PHOTO, textMode: data.gs1 ? 'HRI' : 'Plain' })).filter((r) => !data.gs1 || r.contentType === 'GS1');
       self.postMessage({ id, ok: true, codes: found.filter((r) => r.isValid).map((r) => ({ text: r.text, format: r.format, unused: (() => { try { return JSON.parse(r.extra || '{}').UEC; } catch { return undefined; } })() })) });
     }
   } catch (e) {

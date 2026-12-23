@@ -24,10 +24,10 @@ const time = (v) => (Number.isFinite(v) && v > 0 && v < 8.64e15 ? v : null);
 export function clean(x) {
   if (!x || typeof x !== 'object' || typeof x.text !== 'string' || !x.text || x.text.length > 20000 || !str(x.format, 40)) return null;
   const at = time(x.at) || time(x.first) || Date.now(), format = str(x.format, 40);
-  return { id: str(x.id, 80) || newId(), text: (format === 'UPCE' && narrowUpcE(x.text)) || x.text, format, source: ['Camera', 'Photo', 'Created'].includes(x.source) ? x.source : 'Camera', first: Math.min(time(x.first) || at, at), at, times: Math.max(1, Math.min(1e6, Math.floor(x.times) || 1)), note: str(x.note, 5000), fav: x.fav === true, unsure: x.unsure === true };
+  return { id: str(x.id, 80) || newId(), text: (format === 'UPCE' && narrowUpcE(x.text)) || x.text, format, source: ['Camera', 'Photo', 'Created'].includes(x.source) ? x.source : 'Camera', first: Math.min(time(x.first) || at, at), at, times: Math.max(1, Math.min(1e6, Math.floor(x.times) || 1)), note: str(x.note, 5000), fav: x.fav === true, unsure: x.unsure === true, gs1: typeof x.gs1 === 'boolean' ? x.gs1 : undefined }; // gs1: not known for codes saved up to 1.1.0
 }
 
-const join = (old, x) => Object.assign(old, { first: Math.min(old.first, x.first), at: Math.max(old.at, x.at), times: Math.max(old.times, x.times), note: old.note || x.note, fav: old.fav || x.fav });
+const join = (old, x) => Object.assign(old, { first: Math.min(old.first, x.first), at: Math.max(old.at, x.at), times: Math.max(old.times, x.times), note: old.note || x.note, fav: old.fav || x.fav, gs1: old.gs1 ?? x.gs1 });
 
 export class History {
   constructor(db) { this.db = db; this.items = []; this.byKey = new Map(); this.problem = ''; this.edits = 0; this.changed = () => {}; this.wrote = () => {}; }
@@ -55,7 +55,7 @@ export class History {
   add(x, now = Date.now()) {
     const old = this.find(x);
     let item;
-    if (old) { item = Object.assign(old, { at: now, times: old.times + 1, unsure: old.unsure && !!x.unsure }); this.items.splice(this.items.indexOf(old), 1); } else { item = clean({ ...x, id: newId(), first: now, at: now, times: 1 }); if (!item) return null; this.byKey.set(key(item), item); }
+    if (old) { item = Object.assign(old, { at: now, times: old.times + 1, unsure: old.unsure && !!x.unsure, gs1: x.gs1 ?? old.gs1 }); this.items.splice(this.items.indexOf(old), 1); } else { item = clean({ ...x, id: newId(), first: now, at: now, times: 1 }); if (!item) return null; this.byKey.set(key(item), item); }
     this.items.unshift(item); this.write((d) => d.put([item])); this.changed();
     return item;
   }

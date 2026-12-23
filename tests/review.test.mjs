@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { History, clean } from '../src/store.js';
-import { BUILD, checkDigit, narrowUpcE, widenUpcE } from '../src/payload.js';
+import { BUILD, checkDigit, gs1, looksGs1, narrowUpcE, widenUpcE } from '../src/payload.js';
 import { describe } from '../src/content.js';
 
 test('locations: an address or a pin without a position of its own', () => {
@@ -37,4 +37,12 @@ test('history: a code saved twice by two windows becomes one, with both notes', 
   assert.equal(h.items.length, 2); assert.deepEqual([...rows.keys()], ['a', 'c']); const { first, at, times, note, fav } = rows.get('a'); assert.deepEqual([first, at, times, note, fav], [2, 9, 3, 'shelf\ndoor', true]);
   let told = 0; h.wrote = () => { told++; }; h.add({ text: 'three', format: 'QRCode', source: 'Camera' }); await new Promise((r) => setTimeout(r, 5)); assert.equal(told, 1);
   rows.delete('c'); await h.reload(); assert.deepEqual(h.items.map((x) => x.text).sort(), ['one', 'three']);
+});
+test('GS1: what counts as it, and what is wrong with it', () => {
+  for (const s of ['(01)09501101530003', '(01)09501101530003(17)271231(10)ABC123', '(00)393123450000000013']) { assert.ok(looksGs1(s), s); assert.equal(gs1(s, 'Code128').text, s); }
+  for (const s of ['(03) 5550 0000', '(02)55500000', '(10)ABC', 'x(01)09501101530003', '', '(01)09501101530003 (see note)']) assert.ok(!looksGs1(s), s);
+  assert.equal(gs1('(10)ABC(21)7', 'QRCode').text, '(10)ABC(21)7'); assert.equal(gs1(' ', 'QRCode').error, '');
+  for (const [s, why] of [['ABC', /number in brackets/], ['(01)09501101530004', /should be 3/], ['(01)0950', /14 digits/], ['(17)271399', /is a date/], ['(17)2712', /is a date/], ['(10)A B', /cannot hold/], ['(21)' + 'A'.repeat(47), /48/]]) assert.match(gs1(s, 'Code128').error, why, s);
+  assert.equal(gs1('(17)271200', 'Code128').error, undefined); assert.equal(gs1('(21)' + 'A'.repeat(47), 'DataMatrix').error, undefined);
+  assert.deepEqual([true, false, undefined, 'x'].map((g) => clean({ text: 'x', format: 'QRCode', gs1: g }).gs1), [true, false, undefined, undefined]);
 });

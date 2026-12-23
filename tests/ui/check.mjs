@@ -283,6 +283,7 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   check(kinds === 'Calendar event,Calendar event,Contact,Contact,Email,Link,Location,Phone number,Text message,Two-step login code,Wi-Fi,Wi-Fi', `everyday codes recognised: ${kinds}`);
   check(await p.evaluate(() => window.acts.length) === 0, 'nothing opened by itself');
   const shown = await p.textContent('#cardList'); check(!shown.includes('not-a-real-password') && !shown.includes('JBSWY3DPEHPK3PXP'), 'passwords and keys hidden');
+  await p.waitForTimeout(600); // taps right after the card changed do not count
   for (const name of ['Join', 'Add contact', 'Add to calendar', 'Open', 'Call', 'Write email', 'Write message', 'Show on map']) await p.click(`#cardList button:has(span:text-is("${name}"))`);
   check(await p.evaluate(() => window.acts.map((a) => a.type).join()) === 'wifi,contact,event,open,phone,email,sms,place', 'each button hands over the right thing');
   await p.click('#to-settings'); await p.click('#report'); check(!/Sample|Test Wi|example/.test(await p.evaluate(() => window.copied)), 'report holds no contents');
@@ -295,7 +296,7 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   for (const f of files) {
     await p.evaluate(() => { document.querySelector('#cardClose').click(); document.querySelector('#toast').textContent = ''; });
     await p.setInputFiles('#file', 'tests/fixtures/blurred/' + f);
-    await p.waitForFunction(() => /found|No code/.test(document.querySelector('#toast').textContent), null, { timeout: 20000 });
+    await p.waitForFunction(() => /found$|No code/.test(document.querySelector('#toast').textContent), null, { timeout: 20000 });
     for (const g of await results(p)) g.text === f.slice(5, 18) ? right++ : wrong++;
   }
   check(wrong === 0 && right >= 9, `blurred product codes: ${right} right, ${wrong} wrong of ${files.length}`);
@@ -388,13 +389,47 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   check(plain[2] >= 5, `create: without the browser's own blur, the blurred looks are still blurred (${plain[2]})`);
   // The same code twice in one picture
   const twice = await p.evaluate(async () => { const c = document.querySelector('#preview canvas'), d = document.createElement('canvas'); d.width = c.width * 2; d.height = c.height; const g = d.getContext('2d'); g.drawImage(c, 0, 0); g.drawImage(c, c.width, 0); return [...new Uint8Array(await (await new Promise((r) => d.toBlob(r))).arrayBuffer())]; });
-  await p.click('#to-scan'); await p.setInputFiles('#file', { name: 'twice.png', mimeType: 'image/png', buffer: Buffer.from(twice) }); await p.waitForFunction(() => /found/.test(document.querySelector('#toast').textContent), null, { timeout: 30000 }).catch(() => {});
+  await p.click('#to-scan'); await p.setInputFiles('#file', { name: 'twice.png', mimeType: 'image/png', buffer: Buffer.from(twice) }); await p.waitForFunction(() => /found$/.test(document.querySelector('#toast').textContent), null, { timeout: 30000 }).catch(() => {});
   check(await p.textContent('#toast') === '1 code found' && await p.evaluate(() => window.__barquill.app.history.items[0].times) === 1, 'the same code twice in one picture counts once: ' + await p.textContent('#toast'));
   // Two windows
   const q = await ctx.newPage(); await q.goto(url); await ready(q); await p.evaluate(() => { window.__barquill.app.history.add({ text: 'from the first window', format: 'QRCode', source: 'Photo' }); });
   const sees = await q.waitForFunction(() => window.__barquill.app.history.items.some((x) => x.text === 'from the first window'), null, { timeout: 5000 }).then(() => true, () => false);
   await q.evaluate(() => { const h = window.__barquill.app.history; h.remove(h.items.filter((x) => x.text === 'from the first window').map((x) => x.id)); }); const gone = await p.waitForFunction(() => !window.__barquill.app.history.items.some((x) => x.text === 'from the first window'), null, { timeout: 5000 }).then(() => true, () => false);
   check(sees && gone, `history: two windows keep in step (${sees}, ${gone})`);
+  check(!problems.length, 'no page errors ' + problems.join(' | ')); await browser.close();
+}
+{ // 2j. GS1, photos answered early, taps just after the card changed, number keys
+  const browser = await chromium.launch({ executablePath: chrome }), p = await browser.newPage({ viewport: { width: 1280, height: 900 } }), problems = [];
+  p.on('pageerror', (e) => problems.push(e.message));
+  await p.goto(url); await ready(p);
+  const verdict = async () => { await p.waitForTimeout(300); await p.waitForFunction(() => /good|risky|bad/.test(document.querySelector('#verdict').className), null, { timeout: 30000 }).catch(() => {}); return p.evaluate(() => document.querySelector('#verdict').dataset.result); };
+  const last = () => p.evaluate(() => { const { text, format, gs1, source } = window.__barquill.app.history.items[0]; return [text, format, gs1, source].join(); });
+  const data = '(01)09501101530003(17)271231(10)ABC123';
+  await p.click('#to-create'); await p.click('#kinds button:has-text("Text")'); await p.fill('#fields [name=text]', 'Plain (01) text'); await verdict(); check(await p.isHidden('#gs1Box'), 'create: no GS1 choice for ordinary text');
+  for (const [name, type] of [['Text', 'QRCode'], ['Text', 'DataMatrix'], ['Text', 'Aztec'], ['Text', 'RMQRCode'], ['Barcode', 'Code128']]) {
+    await p.click('#to-create'); await p.click(`#kinds button:has-text("${name}")`); await p.selectOption('#format', type); await p.fill(name === 'Text' ? '#fields [name=text]' : '#fields [name=value]', data);
+    const v = await verdict(), ticked = await p.isChecked('#gs1'), [d] = await Promise.all([p.waitForEvent('download'), p.click('#savePng')]), file = await d.path();
+    await p.evaluate(() => { const h = window.__barquill.app.history; h.remove(h.items.map((x) => x.id)); document.querySelector('#cardClose').click(); });
+    await p.click('#to-scan'); await p.setInputFiles('#file', { name: 'x.png', mimeType: 'image/png', buffer: fs.readFileSync(file) }); await p.waitForFunction(() => window.__barquill.app.history.items.length, null, { timeout: 15000 }).catch(() => {});
+    const read = await last(); await p.evaluate(() => { const a = window.__barquill.app; a.create(a.history.items[0]); }); const again = await verdict();
+    check(ticked && v === 'Reliable' && read === `${data},${type},true,Photo` && await p.isChecked('#gs1') && again === 'Reliable', `GS1 ${type}: made, read back as GS1 and made again as GS1 (${v}; ${read}; ${again})`);
+  }
+  await p.click('#gs1'); await verdict(); await p.evaluate(() => { window.savedBefore = window.__barquill.app.history.items.length; }); await Promise.all([p.waitForEvent('download'), p.click('#savePng')]); await p.waitForFunction(() => window.__barquill.app.history.items[0].source === 'Created', null, { timeout: 5000 }).catch(() => {});
+  check((await last()).split(',')[2] === 'false', 'GS1: can be switched off, and that is kept: ' + await last());
+  await p.click('#gs1'); await p.fill('#fields [name=value]', '(01)09501101530004'); await p.waitForTimeout(400); check(/should be 3/.test(await p.innerText('#preview')), 'GS1: a wrong check digit is pointed out');
+  const old = await p.evaluate((text) => { const a = window.__barquill.app; a.history.remove(a.history.items.map((x) => x.id)); a.create(a.history.add({ text, format: 'DataMatrix', source: 'Camera' })); return document.querySelector('#gs1').checked; }, data); check(old, 'GS1: a code scanned with 1.1.0 is made as GS1 too');
+  await p.click('#kinds button:has-text("Barcode")'); const keys = []; for (const t of ['EAN13', 'ITF', 'Code128', 'UPCE']) { await p.selectOption('#format', t); keys.push(await p.evaluate(() => document.querySelector('#fields [name=value]').inputMode)); } check(keys.join() === 'numeric,numeric,text,numeric', 'create: number keys for barcodes with only numbers: ' + keys);
+  // The first codes show before the slow passes are done
+  await p.click('#to-scan'); await p.evaluate(() => { const h = window.__barquill.app.history; h.remove(h.items.map((x) => x.id)); document.querySelector('#cardClose').click(); window.said = []; new MutationObserver(() => { const t = document.querySelector('#toast').textContent; if (window.said.at(-1) !== t) window.said.push(t); }).observe(document.querySelector('#toast'), { childList: true, subtree: true, characterData: true }); });
+  await p.setInputFiles('#file', 'tests/fixtures/test-sheet.png'); await p.waitForFunction(() => /codes found$/.test(window.said.at(-1) || ''), null, { timeout: 60000 }).catch(() => {});
+  const said = await p.evaluate(() => window.said), counted = await p.evaluate(() => window.__barquill.app.history.items.every((x) => x.times === 1) && window.__barquill.app.history.items.length);
+  check(said.some((s) => /looking for more/.test(s)) && said.at(-1) === `${want.length} codes found` && counted === want.length, `photo: codes show while the rest is still being read, each counted once (${said.join(' > ')}; ${counted})`);
+  // A tap meant for one link must not open the next one
+  await p.evaluate(() => { document.querySelector('#cardClose').click(); window.opened = 0; HTMLAnchorElement.prototype.click = function () { window.opened++; }; });
+  const tap = () => p.evaluate(() => { [...document.querySelectorAll('#cardList button')].find((b) => /Open/.test(b.textContent)).click(); return window.opened; });
+  await p.setInputFiles('#file', 'tests/fixtures/everyday-sheet.png'); await p.waitForFunction(() => /Open/.test(document.querySelector('#cardList').textContent), null, { timeout: 60000 }).catch(() => {}); const soon = await tap();
+  await p.waitForFunction(() => /found$/.test(document.querySelector('#toast').textContent), null, { timeout: 60000 }).catch(() => {}); await p.waitForTimeout(700); const later = await tap();
+  check(soon === 0 && later === 1, `card: a tap right after the code changed does nothing, a moment later it opens (${soon}, ${later})`);
   check(!problems.length, 'no page errors ' + problems.join(' | ')); await browser.close();
 }
 process.exit(failed ? 1 : 0);
