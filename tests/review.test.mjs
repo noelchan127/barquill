@@ -18,7 +18,7 @@ test('phone numbers: nothing is dropped quietly', () => {
   const n = (number) => BUILD.phone({ number });
   for (const bad of ['13 CATS', '0491 570 156 ext 5', '0491570156/157', 'x']) { assert.match(n(bad).error, /only have digits/, bad); assert.match(BUILD.sms({ number: bad, body: 'x' }).error, /only have digits/); }
   for (const [typed, want] of [['(03) 5550 0000', '0355500000'], ['+61 491 570 156', '+61491570156'], ['+61 (0)491 570 156', '+61491570156'], ['\u202a+61\u00a0491\u2011570\u2011156\u202c', '+61491570156'], ['*100#', '*100#']]) assert.equal(n(typed).text, 'tel:' + want);
-  assert.equal(n(' ').error, '');
+  assert.equal(n(' ').error, ''); for (const none of ['+++', '***', '()']) assert.match(n(none).error, /only have digits/, none);
 });
 test('an email address typed as a link', () => {
   assert.match(BUILD.link({ url: 'robin@example.com' }).error, /email address/); assert.equal(BUILD.link({ url: 'mailto:robin@example.com' }).text, 'mailto:robin@example.com'); assert.equal(BUILD.link({ url: 'https://example.com/@robin' }).text, 'https://example.com/@robin');
@@ -42,7 +42,7 @@ test('GS1: what counts as it, and what is wrong with it', () => {
   for (const s of ['(01)09501101530003', '(01)09501101530003(17)271231(10)ABC123', '(00)393123450000000013']) { assert.ok(looksGs1(s), s); assert.equal(gs1(s, 'Code128').text, s); }
   for (const s of ['(03) 5550 0000', '(02)55500000', '(10)ABC', 'x(01)09501101530003', '', '(01)09501101530003 (see note)']) assert.ok(!looksGs1(s), s);
   assert.equal(gs1('(10)ABC(21)7', 'QRCode').text, '(10)ABC(21)7'); assert.equal(gs1(' ', 'QRCode').error, '');
-  for (const [s, why] of [['ABC', /number in brackets/], ['(01)09501101530004', /should be 3/], ['(01)0950', /14 digits/], ['(17)271399', /is a date/], ['(17)2712', /is a date/], ['(10)A B', /cannot hold/], ['(21)' + 'A'.repeat(47), /48/]]) assert.match(gs1(s, 'Code128').error, why, s);
-  assert.equal(gs1('(17)271200', 'Code128').error, undefined); assert.equal(gs1('(21)' + 'A'.repeat(47), 'DataMatrix').error, undefined);
+  for (const [s, why] of [['ABC', /number in brackets/], ['(01)09501101530004', /should be 3/], ['(01)0950', /14 digits/], ['(17)271399', /is a date/], ['(17)2712', /is a date/], ['(17)270229', /is a date/], ['(17)271331', /is a date/], ['(10)A B', /cannot hold/], ['(21)' + 'A'.repeat(47), /48/]]) assert.match(gs1(s, 'Code128').error, why, s);
+  for (const day of ['271200', '280229', '271231']) assert.equal(gs1(`(17)${day}`, 'Code128').error, undefined, day); assert.equal(gs1('(21)' + 'A'.repeat(47), 'DataMatrix').error, undefined);
   assert.deepEqual([true, false, undefined, 'x'].map((g) => clean({ text: 'x', format: 'QRCode', gs1: g }).gs1), [true, false, undefined, undefined]);
 });

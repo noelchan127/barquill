@@ -276,6 +276,7 @@ function found(c, source, again) {
 }
 let whole = false, top = '', settled = 0;
 const SETTLE = 500; // ms
+export const ignored = (e) => performance.now() < settled && $('cardList').contains(e.target);
 export function showCard() {
   // Another code can take the place of the one shown just as a button is tapped. Taps count again a moment later.
   const first = state.session.length ? state.session[0].key : ''; if (first && first !== top) settled = performance.now() + SETTLE; top = first;
@@ -302,7 +303,10 @@ async function openPicture(f) {
     const b = await createImageBitmap(c); c.width = c.height = 0; return b;
   } finally { URL.revokeObjectURL(url); image.src = ''; }
 }
-export async function scanPictures(files) {
+// One after the other: a picture pasted while another is still being read waits, so that their messages do not mix.
+let queue = Promise.resolve(0);
+export function scanPictures(files) { queue = queue.then(() => readPictures(files)).catch(() => 0); return queue; }
+async function readPictures(files) {
   if (state.failed) { toast('The scanner could not start on this device.'); return 0; }
   let count = 0, shown = false; toast('Reading the picture…', null, null, 60000); // until the answer replaces it
   const seen = new Set(), show = (codes) => { for (const c of codes) { const k = c.format + '\n' + c.text; if (seen.has(k)) continue; seen.add(k); found(c, 'Photo'); count++; } };
@@ -343,7 +347,7 @@ export function setUp(shared) {
   if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) $('pasteKey').textContent = '⌘V';
   // Escape closes the card first, then turns off the webcam.
   document.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || e.defaultPrevented || $('scan').hidden || document.querySelector('dialog[open]')) return; if (closeCard()) e.preventDefault(); else if (computer && !$('stopWebcam').hidden && $('desk').hidden && !state.failed) { e.preventDefault(); stopWebcam(); } });
-  $('cardList').addEventListener('click', (e) => { if (performance.now() < settled) { e.stopPropagation(); e.preventDefault(); } }, true);
+  $('cardList').addEventListener('click', (e) => { if (ignored(e)) { e.stopPropagation(); e.preventDefault(); } }, true);
   $('cardClose').onclick = closeCard; $('cardMore').onclick = () => { whole = !whole; showCard(); };
   if (native) { window.__cameraChanged = () => { if (state.wanted) cameraChanged(); }; nativeGestures(); } else document.addEventListener('visibilitychange', () => { if (!state.wanted) return; if (document.hidden) { starting++; stopCamera(); } else if (state.engine) startCamera(); });
 }

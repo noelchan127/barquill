@@ -426,10 +426,34 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   check(said.some((s) => /looking for more/.test(s)) && said.at(-1) === `${want.length} codes found` && counted === want.length, `photo: codes show while the rest is still being read, each counted once (${said.join(' > ')}; ${counted})`);
   // A tap meant for one link must not open the next one
   await p.evaluate(() => { document.querySelector('#cardClose').click(); window.opened = 0; HTMLAnchorElement.prototype.click = function () { window.opened++; }; });
-  const tap = () => p.evaluate(() => { [...document.querySelectorAll('#cardList button')].find((b) => /Open/.test(b.textContent)).click(); return window.opened; });
-  await p.setInputFiles('#file', 'tests/fixtures/everyday-sheet.png'); await p.waitForFunction(() => /Open/.test(document.querySelector('#cardList').textContent), null, { timeout: 60000 }).catch(() => {}); const soon = await tap();
-  await p.waitForFunction(() => /found$/.test(document.querySelector('#toast').textContent), null, { timeout: 60000 }).catch(() => {}); await p.waitForTimeout(700); const later = await tap();
+  // The first tap comes from inside the page, at the moment the card changes: a slow machine would miss it from here.
+  await p.evaluate(() => { window.tap = () => { [...document.querySelectorAll('#cardList button')].find((b) => /Open/.test(b.textContent)).click(); return window.opened; }; const o = new MutationObserver(() => { if (/Open/.test(document.querySelector('#cardList').textContent)) { o.disconnect(); window.soon = window.tap(); } }); o.observe(document.querySelector('#cardList'), { childList: true }); });
+  await p.setInputFiles('#file', 'tests/fixtures/everyday-sheet.png'); await p.waitForFunction(() => /found$/.test(document.querySelector('#toast').textContent), null, { timeout: 60000 }).catch(() => {}); await p.waitForTimeout(700); const soon = await p.evaluate(() => window.soon), later = await p.evaluate(() => window.tap());
   check(soon === 0 && later === 1, `card: a tap right after the code changed does nothing, a moment later it opens (${soon}, ${later})`);
+  check(!problems.length, 'no page errors ' + problems.join(' | ')); await browser.close();
+}
+{ // 2k. Points from the second review of the same changes
+  const browser = await chromium.launch({ executablePath: chrome }), ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } }), p = await ctx.newPage(), problems = [];
+  p.on('pageerror', (e) => problems.push(e.message)); await p.goto(url); await ready(p);
+  const data = '(01)09501101530003(10)ABC123', box = '#fields [name=text]';
+  await p.click('#to-create'); check(await p.isHidden('#rated'), 'create: no empty panel before there is a code');
+  await p.click('#kinds button:has-text("Text")'); await p.fill(box, data); await p.waitForTimeout(300); await p.click('#gs1'); await p.fill(box, ''); await p.fill(box, data); await p.waitForTimeout(300); const back = await p.isChecked('#gs1');
+  await p.evaluate((text) => { const a = window.__barquill.app; a.create(a.history.add({ text, format: 'QRCode', source: 'Photo', gs1: true })); }, data); const kept = await p.isChecked('#gs1'); await p.fill(box, 'Ordinary text'); await p.waitForTimeout(400);
+  check(back && kept && !(await p.locator('#preview .problem').count()), 'GS1: the choice does not stick to other text');
+  await p.fill(box, 'München – café'); await p.waitForTimeout(600); await p.evaluate(() => { const was = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { window.named = this.download; was.call(this); }; }); await Promise.all([p.waitForEvent('download'), p.click('#savePng')]); const named = await p.evaluate(() => window.named); check(named === 'code-München-café.png', 'file names keep accents: ' + named);
+  // Searching after the same code turned out to be GS1
+  await p.evaluate((text) => { const h = window.__barquill.app.history; h.remove(h.items.map((x) => x.id)); h.add({ text, format: 'Code128', source: 'Photo', gs1: false }); }, data); await p.click('#to-history'); const rows = () => p.locator('#historyList .item').count();
+  await p.fill('#search', 'gs1-128'); const none = await rows(); await p.evaluate((text) => { window.__barquill.app.history.add({ text, format: 'Code128', source: 'Photo', gs1: true }); }, data); check(none === 0 && await rows() === 1, 'history: search goes by what a code is now'); await p.fill('#search', '');
+  // Details open here while another window changes or deletes the code
+  const q = await ctx.newPage(); await q.goto(url); await ready(q); await p.click('#historyList .item-open');
+  await q.evaluate(() => { const h = window.__barquill.app.history; h.update(h.items[0].id, { note: 'from the other window' }); }); const told = await p.waitForFunction(() => document.querySelector('#noteText').value === 'from the other window', null, { timeout: 5000 }).then(() => true, () => false);
+  await p.click('#detailClose'); await p.waitForTimeout(200); const safe = await q.evaluate(() => window.__barquill.app.history.items[0].note) === 'from the other window';
+  await p.click('#historyList .item-open'); await q.evaluate(() => { const h = window.__barquill.app.history; h.remove([h.items[0].id]); }); const shut = await p.waitForFunction(() => !document.querySelector('#detail').open, null, { timeout: 5000 }).then(() => true, () => false);
+  check(told && safe && shut, `history: open details follow another window (${told}, ${safe}, ${shut})`);
+  // Two pictures, the second pasted while the first is still being read
+  await p.click('#to-scan'); await p.evaluate(() => { window.said = []; new MutationObserver(() => { const t = document.querySelector('#toast').textContent; if (window.said.at(-1) !== t) window.said.push(t); }).observe(document.querySelector('#toast'), { childList: true, subtree: true, characterData: true }); });
+  await p.setInputFiles('#file', 'tests/fixtures/test-sheet.png'); await p.setInputFiles('#file', 'tests/fixtures/everyday-sheet.png'); await p.waitForFunction(() => window.said.filter((s) => /found$/.test(s)).length >= 2, null, { timeout: 60000 }).catch(() => {});
+  const said = await p.evaluate(() => window.said.join(' > ')); check(/^Reading the picture… > (14 codes found, looking for more… > )?14 codes found > Reading the picture… > (12 codes found, looking for more… > |\d+ codes found, looking for more… > )?12 codes found$/.test(said), 'two pictures are read one after the other: ' + said);
   check(!problems.length, 'no page errors ' + problems.join(' | ')); await browser.close();
 }
 process.exit(failed ? 1 : 0);

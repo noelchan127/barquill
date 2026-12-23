@@ -5,7 +5,7 @@ const t = (f, k) => (f[k] || '').trim();
 const need = (text) => ({ error: text });
 // Null if there is anything a phone number cannot have: dropping letters would quietly give another number ("13 CATS" as 13,
 // "… ext 5" with a 5 at the end). Invisible marks that come along when copying are ignored, and so is the (0) in +61 (0)3 ….
-const number = (s) => { const v = s.replace(/\p{Cf}/gu, '').replace(/^(\s*\+\d+\s*)\(0\)/, '$1'); return /[^\d\s+*#().\u2010-\u2015-]/.test(v) ? null : v.replace(/[^\d+*#]/g, ''); };
+const number = (s) => { const v = s.replace(/\p{Cf}/gu, '').replace(/^(\s*\+\d+\s*)\(0\)/, '$1'); return /[^\d\s+*#().\u2010-\u2015-]/.test(v) || (v.trim() && !/\d/.test(v)) ? null : v.replace(/[^\d+*#]/g, ''); };
 const WRONG_NUMBER = 'A phone number can only have digits, spaces and + * # ( ) . or -. Leave out letters and extensions.';
 const stamp = (ms) => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, '');
 
@@ -125,7 +125,7 @@ export function gs1(raw, format) {
       const c = checkDigit(value.slice(0, -1)); if (c !== Number(value.at(-1))) return need(`The last digit of part (${id}) should be ${c}. Check the number for a typing mistake.`);
     }
     if (/^1[1-7]$/.test(id) && id !== '14') { // dates; day 00 stands for the whole month
-      const d = /^\d\d(\d\d)(\d\d)$/.exec(value); if (!d || d[1] < '01' || d[1] > '12' || d[2] > '31') return need(`Part (${id}) is a date and needs 6 digits: year, month, day, for example 271231.`);
+      const d = /^\d\d(\d\d)(\d\d)$/.exec(value); if (!d || new Date(Date.UTC(2000 + Number(value.slice(0, 2)), d[1] - 1, Number(d[2]) || 1)).getUTCMonth() !== d[1] - 1) return need(`Part (${id}) is a date and needs 6 digits that make a real one: year, month, day, for example 271231.`);
     }
   }
   if (format === 'Code128' && text.replace(/[()]/g, '').length > 48) return need('A GS1 barcode holds up to 48 characters. Shorten it, or use Data Matrix or a QR code.');

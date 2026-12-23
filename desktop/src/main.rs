@@ -18,7 +18,7 @@ const MAX_SAVE_BYTES: usize = 256 * 1024 * 1024;
 
 /// Shows a Save dialog and writes the bytes sent by the page. Returns the file name, or null if cancelled.
 #[tauri::command]
-async fn save_file(app: AppHandle, request: Request<'_>) -> Result<Option<String>, String> {
+async fn save_file(app: AppHandle, window: WebviewWindow, request: Request<'_>) -> Result<Option<String>, String> {
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("No data received.".into());
     };
@@ -43,9 +43,10 @@ async fn save_file(app: AppHandle, request: Request<'_>) -> Result<Option<String
         _ => "File",
     };
     let bytes = bytes.clone();
+    // It belongs to the window, so that a second one cannot be opened behind it.
     // The Save dialog blocks until closed, so run it (and the write) on a blocking thread.
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(target) = app.dialog().file().set_file_name(&name).add_filter(label, &[ext.as_str()]).blocking_save_file() else {
+        let Some(target) = app.dialog().file().set_parent(&window).set_file_name(&name).add_filter(label, &[ext.as_str()]).blocking_save_file() else {
             return Ok(None);
         };
         let path = target.into_path().map_err(|e| e.to_string())?;
