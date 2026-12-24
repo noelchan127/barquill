@@ -20,7 +20,7 @@ function bars(m, l, put) {
     put(l.q + from, l.edge + y, x - from + 1, m.linear ? l.tall : 1);
   }
 }
-const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = (s) => s.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const FONT = '"Segoe UI", Roboto, Arial, sans-serif';
 
 export function toSvg(m, mm) {

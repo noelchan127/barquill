@@ -2,16 +2,18 @@
 import { prepareZXingModule, readBarcodes, writeBarcode } from 'zxing-wasm/full';
 import { FLAT, LIVE, PHOTO, codesIn } from './looks.js';
 import { barAngles, turned } from './straighten.js';
+import { isBars } from './confirm.js';
 
 let canvas, ctx;
-function pixels(bitmap, crop, maxSide) {
+// grow: how many times larger it may be made, for tiny codes
+function pixels(bitmap, crop, maxSide, grow = 1) {
   const c = crop || { x: 0, y: 0, w: bitmap.width, h: bitmap.height };
-  const k = Math.min(1, maxSide / Math.max(c.w, c.h));
+  const k = Math.min(grow, maxSide / Math.max(c.w, c.h));
   const w = Math.max(1, Math.round(c.w * k)), h = Math.max(1, Math.round(c.h * k));
   if (!canvas) { canvas = new OffscreenCanvas(w, h); ctx = canvas.getContext('2d', { willReadFrequently: true }); }
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); // transparent images would otherwise read as black
-  ctx.drawImage(bitmap, c.x, c.y, c.w, c.h, 0, 0, w, h);
+  ctx.imageSmoothingEnabled = true; ctx.drawImage(bitmap, c.x, c.y, c.w, c.h, 0, 0, w, h);
   return { image: ctx.getImageData(0, 0, w, h), toSource: (p) => ({ x: p.x / k + c.x, y: p.y / k + c.y }) };
 }
 
@@ -52,12 +54,19 @@ self.onmessage = async ({ data }) => {
       const add = (more) => { r.ms += more.ms; for (const c of more.codes) { const old = r.codes.find((x) => x.format === c.format && x.text === c.text); if (!old) r.codes.push(c); else if (c.checked === 'yes') old.checked = 'yes'; } };
       add(await read(data.bitmap, null, 2000)); // the same code twice in one picture counts once
       // The other passes take most of the time, so what is certain already is shown meanwhile.
-      const early = r.codes.filter((c) => !c.format.includes('PDF417') || c.checked === 'yes'); if (early.length) self.postMessage({ id, ok: true, part: true, codes: early });
+      const early = r.codes.filter((c) => (!c.format.includes('PDF417') && c.checked !== 'doubtful') || c.checked === 'yes'); if (early.length) self.postMessage({ id, ok: true, part: true, codes: early });
       const big = Math.max(data.bitmap.width, data.bitmap.height);
       if (big > 2000) {
         add(await read(data.bitmap, null, 6000));
       }
       add(await read(data.bitmap, null, 2600, 'straight'));
+      // Nothing yet: a tiny code, in a small picture or on a screen, may still be read when the picture is enlarged.
+      const times = Math.min(3, 4000 / big), enlarged = !r.codes.length && times >= 1.5;
+      if (enlarged) {
+        const t = performance.now(), got = pixels(data.bitmap, null, 4000, times);
+        add({ codes: await codesIn(got.image, got.toSource, { ...PHOTO, minLineCount: Math.round(PHOTO.minLineCount * times) }, false), ms: performance.now() - t });
+      }
+      for (const c of r.codes) if (c.checked === 'doubtful' || (enlarged && c.checked !== 'yes' && isBars(c.format))) c.unsure = true;
       // A photo gives no second look, so a damaged PDF417 is read again at other sizes; without a match it is marked as unsure.
       if (r.codes.some((c) => c.format.includes('PDF417') && c.checked !== 'yes')) {
         const again = new Set();

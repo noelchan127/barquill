@@ -2,6 +2,7 @@
 import { $, el, icon, button, toast, buzz, load, save, host, native, desk } from './ui.js';
 import { body, actions, formatName } from './result.js';
 import { narrowUpcE } from './payload.js';
+import { confirmed, itfUnsure } from './confirm.js';
 
 const video = $('video'), overlay = $('overlay');
 export const state = { stream: null, track: null, caps: {}, running: false, error: '', session: [], ms: [], frames: 0, since: 0, size: null, pending: new Map(), wanted: false };
@@ -241,21 +242,9 @@ async function loop(turn) {
   }
   if (native) { nativeLoop = false; overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height); if (state.running && state.wanted) cameraChanged(); }
 }
-// An ITF barcode that is partly out of view reads as a shorter one. Cartons use 14 digits with a check digit; any
-// other ITF number cannot be verified, so it needs more matching reads and is marked.
-function itfUnsure(c) {
-  if (c.format !== 'ITF' && c.format !== 'ITF14') return false;
-  return c.text.length !== 14 || [...c.text].reduce((sum, d, i) => sum + Number(d) * (i % 2 ? 1 : 3), 0) % 10 !== 0;
-}
-// A code counts only after matching reads: two if the picture bears it out, more if that could not be checked.
-const recent = new Map();
 function confirmLive(c) {
-  const key = c.format + '\n' + c.text, now = performance.now(), seen = recent.get(key); if (recent.size > 500) recent.clear();
-  const next = { at: now, count: seen && now - seen.at < 10000 ? seen.count + 1 : 1 }; recent.set(key, next);
-  if (next.count < (itfUnsure(c) ? 4 : c.checked === 'yes' ? 2 : /^(Code|Codabar|ITF|PZN|DataBar|Telepen|PDF417)/.test(c.format) ? 4 : 2)) return;
-  next.added = true;
-  if (!(seen && seen.added && now - seen.at < 10000)) found(c, 'Camera'); // still in view: already counted
-  else if (now - seen.at > 1500 && !state.session.some((s) => s.key === key)) found(c, 'Camera', true); // pointed at again after closing the card
+  const what = confirmed(c, performance.now(), (key) => state.session.some((s) => s.key === key));
+  if (what) found(c, 'Camera', what === 'again'); // again: still in view a moment ago, so already counted
 }
 function draw(codes, part) {
   const dpr = devicePixelRatio || 1, w = video.clientWidth, h = video.clientHeight;
@@ -308,18 +297,22 @@ let queue = Promise.resolve(0);
 export function scanPictures(files) { queue = queue.then(() => readPictures(files)).catch(() => 0); return queue; }
 async function readPictures(files) {
   if (state.failed) { toast('The scanner could not start on this device.'); return 0; }
-  let count = 0, shown = false; toast('Reading the picture…', null, null, 60000); // until the answer replaces it
-  const seen = new Set(), show = (codes) => { for (const c of codes) { const k = c.format + '\n' + c.text; if (seen.has(k)) continue; seen.add(k); found(c, 'Photo'); count++; } };
+  let count = 0, shown = false, unread = 0; const all = new Set(); toast('Reading the picture…', null, null, 60000); // until the answer replaces it
+  const seen = new Set(), show = (codes) => { for (const c of codes) { const k = c.format + '\n' + c.text; if (seen.has(k)) continue; seen.add(k); all.add(k); found(c, 'Photo'); } count = all.size; }; // the same code in two pictures is one code
   const arrange = () => { if (count && whole !== count > 1) { whole = count > 1; showCard(); } }; // all of them, if there are several
   const early = ({ codes }) => { show(codes); arrange(); if (!shown) buzz('scan'); shown = true; toast(`${count} ${count === 1 ? 'code' : 'codes'} found, looking for more…`, null, null, 60000); };
   for (const f of files) {
     try {
       seen.clear(); const bitmap = f instanceof ImageBitmap ? f : await openPicture(f), r = await ask({ type: 'photo', bitmap }, [bitmap], early);
       show(r.codes);
-    } catch (e) { state.error = String(e.message || e); if (files.length === 1 && !count) { toast(state.failed ? 'The scanner could not start on this device.' : 'That file is not a picture Barquill can open. Try a JPG or PNG.'); return 0; } }
+    } catch (e) { state.error = String(e.message || e); unread++; }
   }
   if (count && !shown) buzz('scan'); arrange();
-  toast(count ? `${count} ${count === 1 ? 'code' : 'codes'} found` : 'No code found. Try a closer or sharper picture.');
+  const lost = !unread ? '' : unread === 1 ? 'One picture could not be opened' : `${unread} pictures could not be opened`;
+  if (count) toast(`${lost ? lost + '. ' : ''}${count} ${count === 1 ? 'code' : 'codes'} found`);
+  else if (state.failed) toast('The scanner could not start on this device.');
+  else if (unread === files.length) toast(`${unread === 1 ? 'That file is not a picture' : 'Those files are not pictures'} Barquill can open. Try a JPG or PNG.`);
+  else toast(`No code found. ${lost || 'Try a closer or sharper picture'}.`);
   return count;
 }
 async function scanScreen() {

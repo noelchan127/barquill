@@ -21,6 +21,7 @@ export const buzz = (kind) => { if (host) host.haptic(kind); else if (navigator.
 
 // secret: kept out of Android's clipboard preview.
 export async function copy(text, secret = false) {
+  if (host && text.length > 200000) { toast('That is too much to copy at once. Export it to a spreadsheet instead.'); return; } // Android's clipboard takes about a megabyte
   try { if (host) host.copy(text, secret); else await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast('Could not copy. Select the text and copy it yourself.'); }
 }
 const base64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s); };
