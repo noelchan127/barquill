@@ -46,7 +46,6 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri), Android
 
 ## Pending
 Remove an item once it is done.
-- **Gradle 9 (in `android/gradle/wrapper`, version and checksum) with Android Gradle Plugin 9**, then AndroidX Core 1.17 or later (held back in `.github/dependabot.yml`). A change of its own, not mixed with others and not just before a release.
 - **HEIC on a real phone:** so far tested only on the emulator (shared, and chosen in the photo picker).
 
 ## Never change
@@ -85,6 +84,8 @@ Remove an item once it is done.
 - Create saves the code that was on screen when saving began (`remember(x)`), as the Save dialog can stay open while the form changes. Redrawing the form keeps keyboard focus.
 - Contacts that were not vCards already (MECARD) are saved with every field by `vcard()` in `ui.js`. File names use the local date (`today()`). Pictures pasted or dropped close any open dialog first. Android's `/opened/` answers 404 itself.
 - `tests/ui/check.mjs` (2h–2k) and `tests/review.test.mjs` guard these. Narrow-window checks open a page without `isMobile`, or it counts as a phone.
+- Android build tools: Gradle in `android/gradle/wrapper` (version, checksum, and the wrapper files that go with it) and the Android Gradle Plugin in `android/build.gradle` go together; each plugin version has a lowest Gradle version. AndroidX Core asks for a recent `compileSdk`; that does not change how the app behaves, `targetSdk` does.
+- CameraX is at 1.5: from 1.6 it runs on a new camera engine (CameraPipe), so that update needs a try on a real phone (lenses, zoom, torch), not only the emulator.
 - The Gradle wrapper also tells GitHub's CodeQL scan which Gradle to use; without it the scan picked one too old for the Android plugin and could not see the libraries.
 - Builds show the CI run number next to the version in Settings.
 - UPC-A reads as EAN-13 with a leading zero; `found()` in `scan.js` turns it back.
