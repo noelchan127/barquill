@@ -67,14 +67,56 @@ const C128 = '212222222122222221121223121322131222122213122312132212221213221312
 const inSet = { A: (c) => (c < 96 ? (c < 32 ? c + 64 : c - 32) : -1), B: (c) => (c >= 32 && c < 128 ? c - 32 : -1) };
 // FNC1, the sign that makes a code GS1 and separates its parts. It is the same in all three sets.
 export const FNC1 = '\u00f1'; const F1 = 241;
-// The same text can be written in several ways; these are the usual ones: shortest (with a spare digit first or last) and one set throughout.
+const START = { A: 103, B: 104, C: 105 }, TO = { A: 101, B: 100, C: 99 }, DIGIT = (c) => c >= 48 && c <= 57;
+// How the next characters are written in a set: the sign's number and how many characters it takes, or nothing.
+const signs = (codes, i, set) => {
+  if (codes[i] === F1) return [102, 1];
+  if (set === 'C') return DIGIT(codes[i]) && DIGIT(codes[i + 1]) ? [(codes[i] - 48) * 10 + codes[i + 1] - 48, 2] : null;
+  const v = inSet[set](codes[i]); return v < 0 ? null : [v, 1];
+};
+// The shortest way, as zint and other makers do it. Several are often equally short: order is the choice between them, and
+// stay prefers not to change sets yet.
+function shortest(codes, order, stay) {
+  const n = codes.length, rest = { A: Array(n + 1).fill(0), B: Array(n + 1).fill(0), C: Array(n + 1).fill(0) }, out = [];
+  const cost = (i, s) => { const x = signs(codes, i, s); return x ? 1 + rest[s][i + x[1]] : Infinity; };
+  for (let i = n - 1; i >= 0; i--) { const c = { A: cost(i, 'A'), B: cost(i, 'B'), C: cost(i, 'C') }, other = 1 + Math.min(c.A, c.B, c.C); for (const s of 'ABC') rest[s][i] = Math.min(c[s], other); }
+  for (let i = 0, set = ''; i < n;) {
+    let best = Infinity, pick = '';
+    for (const s of (stay ? set : '') + order) { const c = cost(i, s) + (s === set ? 0 : 1); if (c < best) { best = c; pick = s; } }
+    if (pick !== set) { out.push(set ? TO[pick] : START[pick]); set = pick; }
+    const [v, took] = signs(codes, i, set); out.push(v); i += took;
+  }
+  return out;
+}
+// The rules in the standard (ISO/IEC 15417): four digits or more (two after the first FNC1) go in pairs, with a spare one last at the start of a code and
+// first later on. Makers differ in the set used at the start and after pairs, and in whether they count digits across an FNC1.
+function standard(codes, first, later, across) {
+  const out = []; let set = '', i = 0;
+  const run = (k, over) => { let n = 0; for (; DIGIT(codes[k]) || (over && codes[k] === F1); k++) if (codes[k] !== F1) n++; return n; };
+  const go = (s) => { if (s !== set) { out.push(set ? TO[s] : START[s]); set = s; } };
+  const letters = () => { const c = codes.slice(i).find((x) => x < 32 || (x > 95 && x !== F1)); return c === undefined ? (set ? later : first) : c < 32 ? 'A' : 'B'; };
+  while (i < codes.length) {
+    if (!set) { const k = codes[0] === F1 ? 1 : 0, n = run(k); go(n >= (k ? 2 : 4) || (n >= 2 && n === codes.length) ? 'C' : letters()); }
+    if (codes[i] !== F1) {
+      const n = run(i);
+      if (set === 'C' ? n < 2 : n >= 4 && run(i, across) % 2 === 0) go(set === 'C' ? letters() : 'C');
+      if (!signs(codes, i, set)) go(set === 'A' ? 'B' : 'A');
+    }
+    const [v, took] = signs(codes, i, set); out.push(v); i += took;
+  }
+  return out;
+}
+// The same text can be written in several ways. The usual ones come first, as the search ends at the first clear match; then
+// other limits for pairs, and one set throughout.
 function code128(text) {
   const codes = [...text].map((c) => c.charCodeAt(0)); if (!codes.length || codes.some((c) => c > 127 && c !== F1)) return [];
-  const ways = new Map(), start = { A: 103, B: 104, C: 105 }, to = { A: 101, B: 100, C: 99 };
+  const ways = new Map(), add = (out) => { const key = out.join(); if (!ways.has(key)) ways.set(key, out); };
+  for (const order of ['CBA', 'CAB']) for (const stay of [false, true]) add(shortest(codes, order, stay));
+  for (const [first, later] of ['BB', 'BA', 'AA']) for (const across of [false, true]) add(standard(codes, first, later, across));
   const run = (i) => { let n = 0; while (codes[i + n] >= 48 && codes[i + n] <= 57) n++; return n; };
   for (const order of ['BA', 'AB']) for (const least of [2, 4, 5, 6, 999]) for (const spare of ['first', 'last']) for (const early of text.includes(FNC1, 1) ? [false, true] : [false]) { // early: changes set before an FNC1 rather than after it
     let set = '', i = 0, ok = true; const out = [];
-    const go = (s) => { if (s !== set) { out.push(set ? to[s] : start[s]); set = s; } };
+    const go = (s) => { if (s !== set) { out.push(set ? TO[s] : START[s]); set = s; } };
     while (i < codes.length && ok) {
       if (codes[i] === F1) {
         const k = run(i + 1), next = (k >= Math.min(least, 4) || (k >= 2 && i + 1 + k === codes.length && least < 999)) && (k % 2 === 0 || spare === 'last') ? 'C' : codes[i + 1] < 32 ? 'A' : set && set !== 'C' ? set : order[0];
@@ -88,7 +130,7 @@ function code128(text) {
       const v = inSet[s](codes[i]); if (v < 0) { ok = false; break; }
       go(s); out.push(v); i++;
     }
-    if (ok) ways.set(out.join(), out);
+    if (ok) add(out);
   }
   return [...ways.values()].map((o) => [...o, o.reduce((s, x, i) => s + x * (i || 1), 0) % 103].map((x) => [...C128[x]].map((w, k) => (k % 2 ? '0' : '1').repeat(w)).join('')).join('') + '1100011101011');
 }
