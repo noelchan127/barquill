@@ -5,17 +5,27 @@ const DB = 'barquill', STORE = 'codes';
 const key = (x) => x.format + '\n' + x.text;
 const newId = () => (globalThis.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
-export function database() {
+function openDatabase() {
   return new Promise((resolve, reject) => {
     const r = indexedDB.open(DB, 1);
     r.onupgradeneeded = () => r.result.createObjectStore(STORE, { keyPath: 'id' });
-    r.onerror = () => reject(r.error); r.onblocked = () => reject(new Error('blocked'));
-    r.onsuccess = () => {
-      const db = r.result;
-      const run = (mode, work) => new Promise((ok, no) => { const t = db.transaction(STORE, mode), out = work(t.objectStore(STORE)); if (mode === 'readwrite' && t.commit) t.commit(); t.oncomplete = () => ok(out && out.result); t.onerror = t.onabort = () => no(t.error); });
-      resolve({ all: () => run('readonly', (s) => s.getAll()), put: (items) => run('readwrite', (s) => { items.forEach((i) => s.put(i)); }), remove: (ids) => run('readwrite', (s) => { ids.forEach((i) => s.delete(i)); }), clear: () => run('readwrite', (s) => { s.clear(); }) });
-    };
+    r.onerror = () => reject(r.error); r.onblocked = () => reject(new Error('blocked')); r.onsuccess = () => resolve(r.result);
   });
+}
+// The browser may drop the connection while the page stays open (Safari does, in the background). Everything saved after that
+// would be lost, so a failed step is tried once more on a new connection. Steps keep their order: they wait for the same one.
+export async function database(open = openDatabase) {
+  let db = open(); await db;
+  const once = (d, mode, work) => new Promise((ok, no) => { const t = d.transaction(STORE, mode), out = work(t.objectStore(STORE)); if (mode === 'readwrite' && t.commit) t.commit(); t.oncomplete = () => ok(out && out.result); t.onerror = t.onabort = () => no(t.error || new Error('stopped')); });
+  const run = async (mode, work) => {
+    const mine = db;
+    try { return await once(await mine, mode, work); } catch (e) {
+      if (e && e.name === 'QuotaExceededError') throw e;
+      if (db === mine) { mine.then((d) => d.close()).catch(() => {}); db = open(); }
+      return once(await db, mode, work);
+    }
+  };
+  return { all: () => run('readonly', (s) => s.getAll()), put: (items) => run('readwrite', (s) => { items.forEach((i) => s.put(i)); }), remove: (ids) => run('readwrite', (s) => { ids.forEach((i) => s.delete(i)); }), clear: () => run('readwrite', (s) => { s.clear(); }) };
 }
 
 const str = (v, most) => (typeof v === 'string' ? v.slice(0, most) : '');
@@ -51,11 +61,11 @@ export class History {
   index() { this.items.sort((a, b) => b.at - a.at); this.byKey = new Map(this.items.map((i) => [key(i), i])); }
   write(work) { this.edits++; if (this.db) work(this.db).then(() => this.wrote()).catch((e) => { this.problem = String((e && e.message) || e); this.changed(); }); }
   find(x) { return this.byKey.get(key(x)); }
-  // A code scanned before moves to the top and counts up, keeping its note and star.
+  // A code scanned before moves to the top and counts up, keeping its note and star. Making or saving it again is no scan.
   add(x, now = Date.now()) {
     const old = this.find(x);
     let item;
-    if (old) { item = Object.assign(old, { at: now, times: old.times + 1, unsure: old.unsure && !!x.unsure, gs1: x.gs1 ?? old.gs1 }); this.items.splice(this.items.indexOf(old), 1); } else { item = clean({ ...x, id: newId(), first: now, at: now, times: 1 }); if (!item) return null; this.byKey.set(key(item), item); }
+    if (old) { item = Object.assign(old, { at: now, times: old.times + (x.source === 'Created' ? 0 : 1), unsure: old.unsure && !!x.unsure, gs1: x.gs1 ?? old.gs1 }); this.items.splice(this.items.indexOf(old), 1); } else { item = clean({ ...x, id: newId(), first: now, at: now, times: 1 }); if (!item) return null; this.byKey.set(key(item), item); }
     this.items.unshift(item); this.write((d) => d.put([item])); this.changed();
     return item;
   }

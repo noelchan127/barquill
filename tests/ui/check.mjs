@@ -274,6 +274,31 @@ const results = (p) => p.evaluate(() => window.__barquill.state.session.map((r) 
   check(!problems.length, 'no page errors ' + problems.join(' | '));
   await browser.close();
 }
+{ // 4a. Second review: tiny codes, doubtful barcodes, several files, a dropped database connection, small wording
+  const { browser, p, problems } = await open([], { width: 1200, height: 800 });
+  const table = fs.readFileSync('src/bars.js', 'utf8').match(/C128 = '(\d+)'/)[1].match(/.{6}/g);
+  // Bars drawn at any size: ordinary ones, or a Code 128 with a needless change of set, which the check does not know.
+  const picture = (kind, px) => p.evaluate(async ([k, s, table]) => {
+    let grid; if (k === 'odd') { const v = [105, 100, 33, 34, 35, 99, 100, 36, 37, 38]; v.push(v.reduce((a, x, i) => a + x * (i || 1), 0) % 103); const bits = v.map((x) => [...table[x]].map((w, i) => (i % 2 ? '0' : '1').repeat(w)).join('')).join('') + '1100011101011'; grid = { w: bits.length, h: 40, on: (x) => bits[x] === '1' }; }
+    else { const r = await new Promise((done) => { const w = window.__barquill.state.worker, on = (e) => { if (e.data.id === -1) { w.removeEventListener('message', on); done(e.data.made[0]); } }; w.addEventListener('message', on); w.postMessage({ id: -1, type: 'make', text: 'https://example.com/menu', format: k, options: [''] }); }); grid = { w: r.w, h: r.h, on: (x, y) => r.data[y * r.w + x] < 128 }; }
+    const big = document.createElement('canvas'), m = 12, c = document.createElement('canvas'); big.width = (grid.w + 24) * m; big.height = (grid.h + 24) * m; const g = big.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, big.width, big.height); g.fillStyle = '#000'; for (let y = 0; y < grid.h; y++) for (let x = 0; x < grid.w; x++) if (grid.on(x, y)) g.fillRect((x + 12) * m, (y + 12) * m, m, m);
+    c.width = Math.round(big.width * s / m); c.height = Math.round(big.height * s / m); const h = c.getContext('2d'); h.imageSmoothingQuality = 'high'; h.drawImage(big, 0, 0, c.width, c.height); return c.toDataURL('image/png').split(',')[1];
+  }, [kind, px, table]).then((b) => ({ name: kind + '.png', mimeType: 'image/png', buffer: Buffer.from(b, 'base64') }));
+  const junk = (name) => ({ name, mimeType: 'image/png', buffer: Buffer.from('not a picture') });
+  const scan = async (files) => { await p.evaluate(() => { document.querySelector('#cardClose').click(); document.querySelector('#toast').textContent = ''; }); await p.setInputFiles('#file', files); await p.waitForFunction(() => /found$|^No code|can open/.test(document.querySelector('#toast').textContent.replace(/\. Try.*/, ' can open')), null, { timeout: 20000 }); return { said: await p.textContent('#toast'), got: await results(p), card: await p.textContent('#card') }; };
+  let tiny = 0; for (const px of [1.2, 1.25, 1.3, 1.35, 1.4]) { const r = await scan([await picture('DataMatrix', px)]); if (r.got.some((x) => x.text === 'https://example.com/menu')) tiny++; } check(tiny >= 4, `tiny codes, under 1.5 pixels a square: ${tiny} of 5 read`);
+  { const r = await scan([await picture('odd', 3)]); check(r.got.length === 1 && r.got[0].text === 'ABCDEF' && /may be misread/.test(r.card), `a barcode that the picture does not bear out is marked (${r.got.map((x) => x.text)})`); }
+  const qr = await picture('QRCode', 4); { const r = await scan([qr, { ...qr, name: 'copy.png' }]); check(r.said === '1 code found', `the same code in two pictures counts once: ${r.said}`); }
+  { const r = await scan([qr, junk('a.png')]); check(r.said === 'One picture could not be opened. 1 code found', `says so if one of several pictures cannot be opened: ${r.said}`); }
+  { const r = await scan([junk('a.png'), junk('b.png')]); check(/^Those files are not pictures/.test(r.said), `and if none can: ${r.said}`); }
+  await p.click('#to-history'); await p.click('#chooseStart'); await p.click('#to-scan'); check(await p.evaluate(() => window.__back()) === '', 'Back leaves the app from Scan, also while choosing in History');
+  const cdp = await p.context().newCDPSession(p); await cdp.send('Storage.clearDataForOrigin', { origin: 'file://', storageTypes: 'indexeddb' }); await p.waitForTimeout(300);
+  await p.evaluate(() => window.__barquill.app.history.add({ text: 'after the connection was lost', format: 'QRCode', source: 'Camera' })); await p.waitForTimeout(400); check(await p.evaluate(() => window.__barquill.app.history.problem) === '', 'a dropped database connection is opened again');
+  await p.reload(); await ready(p); check(await p.evaluate(() => window.__barquill.app.history.items.map((x) => x.text).join()) === 'after the connection was lost', 'and what was scanned after it is kept');
+  await p.click('#to-settings'); await p.click('#clearAll'); check((await p.textContent('#clearText')).startsWith('Delete the one saved code '), 'clear history: right wording for one code'); await p.click('#clearNo');
+  check(!problems.length, 'no page errors ' + problems.join(' | '));
+  await browser.close();
+}
 { // 4b. Everyday codes: recognised, secrets hidden, handed over only on a tap
   const browser = await chromium.launch({ executablePath: chrome });
   const p = await browser.newPage({ viewport: { width: 412, height: 883 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });

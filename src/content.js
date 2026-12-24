@@ -151,9 +151,9 @@ function recognise(text) {
   if ((m = /^geo:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)[^?]*(?:\?(.*))?$/i.exec(text))) {
     if (Math.abs(m[1]) > 90 || Math.abs(m[2]) > 180) return null;
     // A plus is a space there; a real plus is written %2B. "geo:0,0?q=…" is how Android asks for an address, or for a pin given
-    // as "latitude,longitude(name)", with no position of its own.
+    // as "latitude,longitude(name)"; other apps write the pin's position in front as well.
     let [, lat, lon] = m, place = decode((/(?:^|&)q=([^&]*)/i.exec(m[3] || '') || ['', ''])[1].replace(/\+/g, ' ')).trim(), nowhere = !Number(lat) && !Number(lon) && !!place;
-    const pin = nowhere && /^(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)\s*(?:\((.*)\))?$/s.exec(place);
+    const pin = /^(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)\s*(?:\((.*)\))?$/s.exec(place);
     if (pin && Math.abs(pin[1]) <= 90 && Math.abs(pin[2]) <= 180) { [, lat, lon] = pin; place = (pin[3] || '').trim(); nowhere = false; }
     return { kind: 'place', label: 'Location', title: place || `${lat}, ${lon}`, lines: place && !nowhere ? [['Position', `${lat}, ${lon}`]] : [], act: { type: 'place', label: 'Show on map', lat, lon, place } };
   }
@@ -167,7 +167,7 @@ export function describe(text, format = '') {
   let r = null;
   try { r = recognise(t); } catch { /* badly made code: show it as it is */ }
   if (r) return { ...r, title: r.title.trim(), act: r.act || null };
-  if (/^(EAN|UPC|ISBN)/.test(format)) return { kind: 'product', label: /^97[89]/.test(t) ? 'Book number (ISBN)' : 'Product number', title: t, lines: [], act: null };
+  if (/^(EAN|UPC|ISBN)/.test(format)) return { kind: 'product', label: /^97[89]\d{10}$/.test(t) ? 'Book number (ISBN)' : 'Product number', title: t, lines: [], act: null };
   if (/^(Code|Codabar|ITF|PZN|DataBar|Telepen|DXFilm)/.test(format)) return { kind: 'barcode', label: 'Barcode', title: text, lines: [], act: null };
   return { kind: 'text', label: 'Text', title: text, lines: [], act: null };
 }

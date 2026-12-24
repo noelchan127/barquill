@@ -124,7 +124,8 @@ final class NativeCamera {
         wanted = false;
         if (provider != null) provider.unbindAll();
         camera = null; currentId = null;
-        synchronized (frameLock) { frameLock.notifyAll(); } // nothing more to wait for
+        // Nothing more to wait for; and the last picture must not be read when the camera comes back, perhaps much later.
+        synchronized (frameLock) { frame = null; servedNumber = frameNumber; frameLock.notifyAll(); }
         if (!"denied".equals(state) && !"error".equals(state)) state = "paused";
         publish();
     }

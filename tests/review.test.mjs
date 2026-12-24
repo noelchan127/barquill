@@ -1,7 +1,11 @@
 // Faults found in the review of 1.1.0, each with a check so that it stays mended.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { History, clean } from '../src/store.js';
+import { History, clean, database } from '../src/store.js';
+import { confirmed } from '../src/confirm.js';
+import { toSvg } from '../src/draw.js';
+import { FNC1, drawings } from '../src/bars.js';
+import { barsAgree } from '../src/verify.js';
 import { BUILD, checkDigit, gs1, looksGs1, narrowUpcE, widenUpcE } from '../src/payload.js';
 import { describe } from '../src/content.js';
 
@@ -45,4 +49,33 @@ test('GS1: what counts as it, and what is wrong with it', () => {
   for (const [s, why] of [['ABC', /number in brackets/], ['(01)09501101530004', /should be 3/], ['(01)0950', /14 digits/], ['(17)271399', /is a date/], ['(17)2712', /is a date/], ['(17)270229', /is a date/], ['(17)271331', /is a date/], ['(10)A B', /cannot hold/], ['(21)' + 'A'.repeat(47), /48/]]) assert.match(gs1(s, 'Code128').error, why, s);
   for (const day of ['271200', '280229', '271231']) assert.equal(gs1(`(17)${day}`, 'Code128').error, undefined, day); assert.equal(gs1('(21)' + 'A'.repeat(47), 'DataMatrix').error, undefined);
   assert.deepEqual([true, false, undefined, 'x'].map((g) => clean({ text: 'x', format: 'QRCode', gs1: g }).gs1), [true, false, undefined, undefined]);
+});
+
+// ---------------------------------------------------------------- second review (after 1.2.0)
+test('live camera: a look that does not bear a code out, while it stays in view, does not make it count twice', () => {
+  const none = () => false, showing = () => true, see = (text, checked, now, shows = showing) => confirmed({ format: 'Code128', text, checked }, now, shows);
+  assert.deepEqual([see('A', 'unknown', 0), see('A', 'yes', 100), see('A', 'doubtful', 200), see('A', 'yes', 300), see('A', 'yes', 400)], ['', 'new', '', '', '']);
+  assert.deepEqual([see('B', 'doubtful', 0), see('B', 'doubtful', 100), see('B', 'doubtful', 200), see('B', 'doubtful', 300)], ['', '', '', 'new']);
+  assert.equal(see('A', 'yes', 3000, none), 'again'); assert.equal(see('A', 'yes', 3100, none), ''); assert.deepEqual([see('A', 'yes', 20000), see('A', 'yes', 20100)], ['', 'new']);
+  const itf = (text, now) => confirmed({ format: 'ITF', text, checked: 'yes' }, now, showing); assert.deepEqual([itf('1234', 0), itf('1234', 1), itf('1234', 2), itf('1234', 3)], ['', '', '', 'new']); assert.deepEqual([itf('12345678901231', 0), itf('12345678901231', 1)], ['', 'new']);
+});
+test('history: saving goes on after the browser dropped the database connection, in the same order', async () => {
+  const kept = new Map(); let opened = 0;
+  const open = async () => { const mine = ++opened; return { close() {}, dead: false, transaction() { if (this.dead) throw Object.assign(new Error('closing'), { name: 'InvalidStateError' }); const t = { objectStore: () => ({ put: (i) => { kept.set(i.id, mine); }, delete: (i) => { kept.delete(i); }, getAll: () => ({ result: [...kept.keys()] }) }) }; setTimeout(() => t.oncomplete(), 1); return t; }, set lost(v) { this.dead = v; } }; };
+  let first; const db = await database(async () => { const d = await open(); first ||= d; return d; }); await db.put([{ id: 'a' }]); first.lost = true;
+  await Promise.all([db.put([{ id: 'b' }]), db.remove(['b']), db.put([{ id: 'c' }])]); assert.deepEqual(await db.all(), ['a', 'c']); assert.equal(opened, 2);
+  const full = await database(async () => { opened++; return { close() {}, transaction() { throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); } }; }); const was = opened; await assert.rejects(full.put([{ id: 'x' }]), /full/); assert.equal(opened, was);
+});
+test('history: making a code is not a scan', () => {
+  const h = new History(null), made = { text: 'a', format: 'QRCode', source: 'Created' }; h.add(made); h.add(made); assert.equal(h.items[0].times, 1); h.add({ ...made, source: 'Camera' }); assert.equal(h.items[0].times, 2); h.add(made); assert.equal(h.items[0].times, 2);
+});
+test('a pin with its position in front too, and what counts as a book number', () => {
+  const r = describe('geo:-37.8,144.9?q=-37.8,144.9(Sample+Cafe)'); assert.deepEqual([r.title, r.act.lat, r.act.lon, r.act.place, r.lines], ['Sample Cafe', '-37.8', '144.9', 'Sample Cafe', [['Position', '-37.8, 144.9']]]);
+  assert.equal(describe('9780306406157', 'EAN13').label, 'Book number (ISBN)'); assert.equal(describe('97812347', 'EAN8').label, 'Product number'); assert.equal(describe('978123456786', 'UPCA').label, 'Product number');
+});
+test('barcodes with control characters or ñ', () => {
+  const svg = toSvg({ grid: { w: 10, h: 1, dark: () => true }, linear: true, quiet: 11, caption: 'A\x1dB<\r', fg: '#000000', bg: '#ffffff' }, 0.3); assert.ok(!/[\x00-\x1f]/.test(svg)); assert.ok(svg.includes('>A B&lt; </text>'));
+  assert.equal(drawings('Code128', 'MA\u00f1ANA').length, 0); assert.ok(drawings('Code128', FNC1 + '10ABC').length);
+  const grey = { data: new Uint8ClampedArray(400 * 40 * 4).fill(200), width: 400, height: 40 }, c = [{ x: 10, y: 5 }, { x: 390, y: 5 }, { x: 390, y: 35 }, { x: 10, y: 35 }];
+  assert.deepEqual([barsAgree(grey, c, 'Code128', 'ABC'), barsAgree(grey, c, 'Code128', 'MA\u00f1ANA'), barsAgree(grey, c, 'EAN8', '96385074'), barsAgree(grey, c, 'DataBarOmni', '(01)09501101530003')], ['doubtful', 'unknown', 'no', 'unknown']);
 });

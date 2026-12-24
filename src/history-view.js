@@ -1,6 +1,6 @@
 // The History screen: search, filters, choosing several, and one code's details.
 import { $, el, icon, button, toast, buzz, copy, saveFile, today } from './ui.js';
-import { info, body, actions, formatName, when, usefulText } from './result.js';
+import { info, body, actions, formatName, scans, when, usefulText } from './result.js';
 import { spreadsheet } from './xlsx.js';
 
 let app, filter = 'all', words = '', limit = 80, choosing = null, shownId = '';
@@ -35,7 +35,7 @@ export function render() {
 function row(x) {
   const i = info(x), li = el('li', 'item'), b = el('button', 'item-open'), words2 = el('span', 'item-words'), on = choosing && choosing.has(x.id);
   const sub = [/text|product|barcode/.test(i.kind) ? formatName(x.format, x.gs1) : i.label, new Date(x.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })];
-  words2.append(el('span', 'item-title', i.title.replace(/\s+/g, ' ').slice(0, 200)), el('span', 'item-sub', sub.join(', ') + (x.times > 1 ? `, scanned ${x.times} times` : '')));
+  words2.append(el('span', 'item-title', i.title.replace(/\s+/g, ' ').slice(0, 200)), el('span', 'item-sub', sub.join(', ') + (scans(x) > 1 ? `, scanned ${scans(x)} times` : '')));
   if (x.note) words2.append(el('span', 'item-note', x.note));
   b.append(icon(choosing ? (on ? 'checked' : 'circle') : ICONS[i.kind] || 'text'), words2); b.type = 'button';
   if (choosing) b.setAttribute('aria-pressed', String(!!on));
@@ -53,7 +53,7 @@ export function show(x) {
   let was = note.value.trim(); // only what was typed here is saved: another window may have changed the note meanwhile
   note.onchange = () => { const v = note.value.trim(), now = app.history.items.find((i) => i.id === x.id); if (!now || v === was) return; was = v; if (v !== now.note) app.history.update(x.id, { note: v }); };
   const label = el('label', 'field'); label.append(el('span', '', 'Note'), note);
-  const facts = el('p', 'small', `${formatName(x.format, x.gs1)}. ${x.source === 'Created' ? 'Created' : x.source === 'Photo' ? 'Scanned from a picture' : 'Scanned'} ${when(x.at)}.${x.times > 1 ? ` ${x.times} times in all, first ${when(x.first)}.` : ''}`);
+  const facts = el('p', 'small', `${formatName(x.format, x.gs1)}. ${x.source === 'Created' ? 'Created' : x.source === 'Photo' ? 'Scanned from a picture' : 'Scanned'} ${when(x.at)}.${x.source === 'Created' ? (scans(x) ? ` Scanned ${scans(x) === 1 ? 'once' : scans(x) + ' times'} since.` : '') : x.times > 1 ? ` ${x.times} times in all, first ${when(x.first)}.` : ''}`);
   const more = el('div', 'acts'), star = button(x.fav ? 'Remove star' : 'Star', () => { app.history.update(x.id, { fav: !x.fav }); show(x); }, 'btn', x.fav ? 'starred' : 'star');
   more.append(star, button('Make this code', () => { close(); app.create(x); }, 'btn', 'create'), button('Delete', () => { close(); remove([x.id]); }, 'btn danger', 'bin'));
   $('detailBody').replaceChildren(body(x, () => show(x)), facts, actions(x), label, more);
@@ -65,13 +65,13 @@ export function refresh() {
   if (!now) { $('detail').close(); toast('That code was deleted in another window'); } else if (document.activeElement !== $('noteText')) show(now);
 }
 export function close() { const d = $('detail'); if (!d.open) return false; const n = $('noteText'); if (n) n.onchange(); d.close(); return true; }
-export function back() { if (close()) return true; if (choosing) { choosing = null; render(); return true; } return false; }
+export function back() { if (close()) return true; if (choosing && !$('history').hidden) { choosing = null; render(); return true; } return false; }
 
 function remove(ids) { const gone = app.history.remove(ids); toast(gone.length === 1 ? 'Deleted' : `${gone.length} codes deleted`, 'Undo', () => app.history.merge(gone)); }
 export async function exportSheet(items) {
   if (!items.length) { toast('There is nothing to export yet'); return; }
-  const rows = [['Last scanned', 'First scanned', 'Times', 'What it is', 'Title', 'Content', 'Code type', 'Note', 'Starred', 'From']];
-  for (const x of items) { const i = info(x); rows.push([new Date(x.at), new Date(x.first), x.times, i.label + (x.unsure ? ' (may be misread)' : ''), i.title, x.text, formatName(x.format, x.gs1), x.note, x.fav ? 'Yes' : '', x.source === 'Photo' ? 'Picture' : x.source]); }
+  const rows = [['Last scanned', 'First scanned', 'Times scanned', 'What it is', 'Title', 'Content', 'Code type', 'Note', 'Starred', 'From']];
+  for (const x of items) { const i = info(x); rows.push([new Date(x.at), new Date(x.first), scans(x), i.label + (x.unsure ? ' (may be misread)' : ''), i.title, x.text, formatName(x.format, x.gs1), x.note, x.fav ? 'Yes' : '', x.source === 'Photo' ? 'Picture' : x.source]); }
   await saveFile(`barquill-codes-${today()}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', spreadsheet('Codes', rows, [17, 17, 8, 22, 36, 48, 13, 30, 9, 10]));
 }
 export function setUp(shared) {

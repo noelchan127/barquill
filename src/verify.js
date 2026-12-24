@@ -116,11 +116,12 @@ export function pdfAgrees(extra) {
   return typeof unused !== 'number' ? 'unknown' : unused < 0.1 ? 'no' : unused < 0.3 ? 'unknown' : 'yes';
 }
 
-// 'yes', 'no', or 'unknown' when the text could have been drawn in a way not covered here.
+// 'yes', 'no', 'unknown' if this kind cannot be compared, or 'doubtful' for a Code 128 that does not fit: nearly every way of
+// drawing one is known, but not all.
 export function barsAgree(image, corners, format, text, inverted) {
   const m = matchBars(image, corners, format, text, inverted);
   if (!m) return 'unknown';
   const same = fits(m);
   if (/^ITF/.test(format)) return same && clearEnds(image, corners, m.bars, inverted) ? 'yes' : 'no';
-  return same ? 'yes' : format === 'Code128' ? 'unknown' : 'no';
+  return same ? 'yes' : format === 'Code128' ? 'doubtful' : 'no';
 }

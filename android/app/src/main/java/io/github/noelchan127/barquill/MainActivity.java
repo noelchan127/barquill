@@ -119,9 +119,7 @@ public class MainActivity extends ComponentActivity {
         // Takes a moment for large photos, so not on the thread that draws the screen.
         new Thread(() -> {
             File dir = new File(getCacheDir(), "converted");
-            File[] old = dir.listFiles();
-            // Newer ones may still be being read.
-            if (old != null) for (File f : old) if (f.lastModified() < System.currentTimeMillis() - 600000) f.delete();
+            tidy();
             long batch = System.nanoTime();
             dir.mkdirs();
             Uri[] out = new Uri[uris.size()];
@@ -137,6 +135,14 @@ public class MainActivity extends ComponentActivity {
             }
             runOnUiThread(() -> { if (!isDestroyed()) answer.onReceiveValue(out); });
         }).start();
+    }
+
+    /** Copies made for reading or sharing are not kept. Newer ones may still be in use. */
+    private void tidy() {
+        for (String name : new String[]{"converted", "shared"}) {
+            File[] old = new File(getCacheDir(), name).listFiles();
+            if (old != null) for (File f : old) if (f.lastModified() < System.currentTimeMillis() - 600000) f.delete();
+        }
     }
 
     // "High efficiency" photos (HEIC), which Android can open but the WebView cannot. They reach the page as JPEG.
@@ -247,6 +253,7 @@ public class MainActivity extends ComponentActivity {
         super.onCreate(savedInstanceState);
         openedAt = android.os.SystemClock.elapsedRealtime();
         if (savedInstanceState == null) takeShared(getIntent());
+        new Thread(this::tidy).start();
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         root = new FrameLayout(this);
         web = new WebView(this);
@@ -456,7 +463,10 @@ public class MainActivity extends ComponentActivity {
                 extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
                 clip.getDescription().setExtras(extras);
             }
-            runOnUiThread(() -> ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(clip));
+            runOnUiThread(() -> {
+                try { ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(clip); }
+                catch (RuntimeException e) { say("Could not copy that"); } // too large for Android to pass on
+            });
         }
 
         @JavascriptInterface

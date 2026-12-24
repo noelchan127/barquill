@@ -45,7 +45,7 @@ $('backup').onclick = () => { if (!app.history.items.length) { toast('There is n
 $('restore').onclick = () => $('restoreFile').click();
 $('restoreFile').onchange = async () => { const f = $('restoreFile').files[0]; $('restoreFile').value = ''; if (!f) return; try { const r = app.history.restore(await f.text()); settings(); toast(r.added ? `${r.added} ${r.added === 1 ? 'code' : 'codes'} added from the backup` : 'Everything in that backup is already here'); } catch (e) { toast(e.message); } };
 $('exportAll').onclick = () => historyView.exportSheet(app.history.items);
-$('clearAll').onclick = () => { $('clearText').textContent = `Delete all ${app.history.items.length} saved codes from this device? Back up first if you may want them again.`; $('clearAsk').showModal(); };
+$('clearAll').onclick = () => { $('clearText').textContent = (app.history.items.length === 1 ? 'Delete the one saved code from this device? Back up first if you may want it again.' : `Delete all ${app.history.items.length} saved codes from this device? Back up first if you may want them again.`); $('clearAsk').showModal(); };
 $('clearNo').onclick = () => $('clearAsk').close();
 $('clearYes').onclick = () => { $('clearAsk').close(); const gone = app.history.remove(app.history.items.map((i) => i.id)); settings(); toast('History cleared', 'Undo', () => { app.history.merge(gone); settings(); }); };
 $('report').onclick = () => copy(scan.report());
