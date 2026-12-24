@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { prepareZXingModule, writeBarcode } from 'zxing-wasm/writer';
 import { FNC1, drawings, STEP } from '../src/bars.js';
+import { barsAgree } from '../src/verify.js';
 prepareZXingModule({ overrides: { wasmBinary: fs.readFileSync('node_modules/zxing-wasm/dist/writer/zxing_writer.wasm').buffer } });
 export async function made(format, text) {
   const r = await writeBarcode(text, { format, addQuietZones: false, scale: 1 }); if (r.error) throw new Error(r.error);
@@ -56,4 +57,14 @@ test('Code 128 with control characters: always includes the way zint draws it; G
 test('Code 128: every drawing says exactly the text', () => {
   const says = ([first, ...rest]) => { let set = 'ABC'[first - 103], out = ''; let once = ''; for (const v of rest) if (v === 102) out += FNC1; else if (v === 98 && set !== 'C') once = set === 'A' ? 'B' : 'A'; else if (once) { out += String.fromCharCode(once === 'A' && v > 63 ? v - 64 : v + 32); once = ''; } else if (set === 'C' ? v > 99 : v > 98) set = { 99: 'C', 100: 'B', 101: 'A' }[v]; else out += set === 'C' ? String(v).padStart(2, '0') : String.fromCharCode(set === 'A' && v > 63 ? v - 64 : v + 32); return out; };
   for (let i = 0; i < 1500; i++) { const text = some(int(1, 16), ['0123456789', '0123456789AB' + FNC1, '01234567aZ \t\x00_`~' + FNC1][i % 3]), all = drawn(text); assert.ok(all.length, JSON.stringify(text)); for (const d of all) assert.equal(says(d), text, d.join(' ')); }
+});
+test('Code 128 with glare across the middle is still borne out by the rest, in whatever way it is drawn', () => {
+  const text = '12345678901234'; let tried = 0;
+  for (const d of drawings('Code128', text)) for (const glare of [false, true]) {
+    const bits = thin(d), px = 3, W = bits.length * px + 80, H = 120, data = new Uint8ClampedArray(W * H * 4).fill(240);
+    for (let y = 20; y < 100; y++) for (let x = 40; x < W - 40; x++) if (bits[Math.floor((x - 40) / px)] === '1' && !(glare && y >= 52 && y < 68 && x > W / 2)) { const o = (y * W + x) * 4; data[o] = data[o + 1] = data[o + 2] = 25; }
+    const c = [{ x: 40, y: 20 }, { x: W - 40, y: 20 }, { x: W - 40, y: 100 }, { x: 40, y: 100 }]; assert.equal(barsAgree({ data, width: W, height: H }, c, 'Code128', text), 'yes', `${bits.length} wide, glare ${glare}`); tried++;
+    assert.equal(barsAgree({ data, width: W, height: H }, c, 'Code128', '12345678901235'), 'doubtful');
+  }
+  assert.ok(tried >= 6);
 });

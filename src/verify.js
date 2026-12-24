@@ -80,6 +80,7 @@ function edges(profile) {
 }
 const changes = (pattern) => { let n = 0; for (let i = STEP; i < pattern.length; i += STEP) if (pattern[i] !== pattern[i - STEP]) n++; return n; };
 
+const BANDS = [0.5, 0.3, 0.7]; // where to look, as shares of the height
 const MEAN = 0.94, WORST = 0.78; // measured on 8,000 blurred, curved or cut-off pictures: about 1 % of right reads lost
 const fits = (g) => g.mean >= MEAN && g.worst >= WORST;
 // So good that no better one need be looked for, which saves most of the work. Stopping at the first that merely fits let more
@@ -92,14 +93,14 @@ export function matchBars(image, corners, format, text, inverted = false) {
   let ways = drawings(format, text);
   if (!ways.length || ways[0].length > 600 * STEP) return null;
   if (ways.length > 2) {
-    const tried = [], longest = ways.reduce((a, b) => (b.length > a.length ? b : a)).length, seen = edges(slice(image, corners, 0.5, longest, inverted).out);
+    const tried = [], longest = ways.reduce((a, b) => (b.length > a.length ? b : a)).length, seen = Math.max(...BANDS.map((band) => edges(slice(image, corners, band, longest, inverted).out))); // glare may cross one of them
     // Far more or fewer bars than the picture shows: no need to try. (Blur can hide a few.)
     const near = ways.filter((p) => { const c = changes(p); return c > seen * 0.8 && c < seen * 1.4; }); if (near.length) ways = near;
     for (const p of ways) { const g = fit(slice(image, corners, 0.5, p.length, inverted).out, p.length, drawing(p, 2), true); if (clear(g)) return { ...g, bars: p.length / STEP }; tried.push({ p, g }); }
     tried.sort((a, b) => b.g.mean - a.g.mean); ways = tried.slice(0, 3).map((x) => x.p);
   }
   let best = { worst: -1, mean: -1 };
-  for (const band of [0.5, 0.3, 0.7]) for (const p of ways) {
+  for (const band of BANDS) for (const p of ways) {
     const { out } = slice(image, corners, band, p.length, inverted);
     for (let soft = 0; soft < SOFT.length; soft++) { const g = fit(out, p.length, drawing(p, soft)); if (g.mean > best.mean) best = { ...g, bars: p.length / STEP }; if (clear(g)) return { ...g, bars: p.length / STEP }; }
   }

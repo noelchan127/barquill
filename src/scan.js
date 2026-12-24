@@ -261,6 +261,7 @@ function found(c, source, again) {
   let x = { key: c.format + '\n' + c.text, text: c.text, format: c.format, source, unsure: itfUnsure(c) || !!c.unsure, gs1: c.contentType === 'GS1' };
   if (x.format === 'EAN13' && /^0\d{12}$/.test(x.text)) x = { ...x, format: 'UPCA', text: x.text.slice(1) }; else if (x.format === 'UPCE') x.text = narrowUpcE(x.text) || x.text;
   if (app.saving() && (!again || !app.history.find(x))) app.history.add(x); // deleted, or saving switched on, just before
+  else if (again && !x.unsure) { const kept = app.history.find(x); if (kept && kept.unsure) app.history.update(kept.id, { unsure: false }); } // borne out after the card was closed
   state.session = [x, ...state.session.filter((s) => s.text !== x.text || s.format !== x.format)].slice(0, 100);
   if (source === 'Camera') buzz('scan'); // pictures buzz once, when done
   showCard();
