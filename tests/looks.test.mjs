@@ -50,5 +50,5 @@ test('sharp barcodes are read however large they are in the picture', async () =
 });
 test('pictures without bars give nothing to straighten', () => { const d = new Uint8ClampedArray(400 * 400 * 4).fill(200); assert.deepEqual(barAngles({ data: d, width: 400, height: 400 }), []); });
 test('GS1 barcodes are checked against the picture like any other', async () => {
-  for (const text of ['(01)09501101530003(17)271231(10)ABC123', '(00)393123450000000013', '(10)AB12(21)77']) { const got = (await codesIn(await picture(text, 'Code128', 2.5, 0, 60, 1, 900, 'gs1'), same, LIVE, false)).find((c) => c.format === 'Code128'); assert.deepEqual([got?.text, got?.contentType, got?.checked], [text, 'GS1', 'yes']); }
+  for (const text of ['(01)09501101530003(17)271231(10)ABC123', '(00)393123450000000013', '(10)AB12(21)77', '(01)09501101530003(10)12345(21)987654321']) { const got = (await codesIn(await picture(text, 'Code128', 2.5, 0, 60, 1, 960, 'gs1'), same, LIVE, false)).find((c) => c.format === 'Code128'); assert.deepEqual([got?.text, got?.contentType, got?.checked], [text, 'GS1', 'yes']); }
 });
