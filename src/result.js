@@ -25,7 +25,7 @@ export function body(x, again) {
     box.append(row);
   }
   if (i.note) box.append(el('p', 'note', i.note));
-  if (x.unsure) box.append(el('p', 'note warn', 'This may be misread. Compare it with the number printed next to the code.'));
+  if (x.unsure) box.append(el('p', 'note warn', 'This may be misread. ' + (x.format.includes('PDF417') ? 'Scan it once more, closer or in better light.' : 'Compare it with the number printed next to the code.')));
   return box;
 }
 export function actions(x) {

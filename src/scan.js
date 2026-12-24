@@ -243,8 +243,10 @@ async function loop(turn) {
   if (native) { nativeLoop = false; overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height); if (state.running && state.wanted) cameraChanged(); }
 }
 function confirmLive(c) {
-  const what = confirmed(c, performance.now(), (key) => state.session.some((s) => s.key === key));
-  if (what) found(c, 'Camera', what === 'again'); // again: still in view a moment ago, so already counted
+  const r = confirmed(c, performance.now(), (key) => state.session.some((s) => s.key === key)); if (!r) return;
+  if (r.what !== 'sure') { found({ ...c, unsure: r.unsure }, 'Camera', r.what === 'again'); return; } // again: in view a moment ago, so already counted
+  const kept = app.history.find(c), shown = state.session.find((s) => s.key === c.format + '\n' + c.text);
+  if (kept && kept.unsure) app.history.update(kept.id, { unsure: false }); if (shown && shown.unsure) { shown.unsure = false; showCard(); }
 }
 function draw(codes, part) {
   const dpr = devicePixelRatio || 1, w = video.clientWidth, h = video.clientHeight;
@@ -258,7 +260,7 @@ function found(c, source, again) {
   // A UPC-A code is read as an EAN-13 with a leading zero, and a UPC-E in its long form; show both the way they are printed.
   let x = { key: c.format + '\n' + c.text, text: c.text, format: c.format, source, unsure: itfUnsure(c) || !!c.unsure, gs1: c.contentType === 'GS1' };
   if (x.format === 'EAN13' && /^0\d{12}$/.test(x.text)) x = { ...x, format: 'UPCA', text: x.text.slice(1) }; else if (x.format === 'UPCE') x.text = narrowUpcE(x.text) || x.text;
-  if (app.saving() && !again) app.history.add(x);
+  if (app.saving() && (!again || !app.history.find(x))) app.history.add(x); // deleted, or saving switched on, just before
   state.session = [x, ...state.session.filter((s) => s.text !== x.text || s.format !== x.format)].slice(0, 100);
   if (source === 'Camera') buzz('scan'); // pictures buzz once, when done
   showCard();

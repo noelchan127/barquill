@@ -82,17 +82,18 @@ jobs:
         with: { name: web, path: web-dist }
       # One secret holds the release key: "<password>:<keystore in base64>", alias "barquill". Pull requests from forks do
       # not get it and are signed with a debug key.
-      - name: Load the signing key
+      # The key exists only during this step, so no other tool in the job can read it.
+      - name: Build the APK
         env: { KEY: '${{ secrets.ANDROID_SIGNING_KEY }}' }
         run: |
           if [ -n "$KEY" ]; then
             echo "::add-mask::${KEY%%:*}"
-            echo "${KEY#*:}" | base64 -d > "$RUNNER_TEMP/release.jks"
-            { echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks"; echo "ANDROID_KEYSTORE_PASSWORD=${KEY%%:*}"; echo "ANDROID_KEY_PASSWORD=${KEY%%:*}"; echo "ANDROID_KEY_ALIAS=barquill"; } >> "$GITHUB_ENV"
+            trap 'rm -f "$RUNNER_TEMP/release.jks"' EXIT
+            (umask 077; echo "${KEY#*:}" | base64 -d > "$RUNNER_TEMP/release.jks")
+            export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks" ANDROID_KEYSTORE_PASSWORD="${KEY%%:*}" ANDROID_KEY_PASSWORD="${KEY%%:*}" ANDROID_KEY_ALIAS=barquill
           elif [ "${{ inputs.release }}" = true ]; then echo "::error::A release needs the secret ANDROID_SIGNING_KEY"; exit 1
           else echo "::warning::No signing key: this build is signed with a temporary debug key"; fi
-      - name: Build the APK
-        run: |
+          unset KEY
           mkdir -p android/app/src/main/assets out
           cp web-dist/android/index.html android/app/src/main/assets/index.html
           (cd android && ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace)

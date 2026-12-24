@@ -35,6 +35,7 @@ const drawn = (held) => drawings('Code128', held.replaceAll('|', FNC1)).map(numb
 for (const [held, ...ways] of [
   ['|01095011015300031012345|21987654321', '105 102 1 9 50 11 1 53 0 3 10 12 34 100 21 102 18 99 19 87 65 43 21', '105 102 1 9 50 11 1 53 0 3 10 12 34 101 21 102 18 99 19 87 65 43 21'],
   ['|21AB063344|3922064', '105 102 21 100 33 34 16 99 63 34 100 20 102 19 99 92 20 64'], ['0564661G51554', '105 5 64 66 100 17 39 21 99 15 54', '105 5 64 66 101 17 39 21 99 15 54'],
+  ['ab\tc', '104 65 66 98 73 67'], ['ab\t\tc', '104 65 66 98 73 98 73 67'], ['a\tB1234\r', '104 65 101 73 34 99 12 34 101 77'], // a shift sign for one character, or a change of set
   ['WE3596872N631687055732', '104 55 37 19 99 59 68 72 100 46 99 63 16 87 5 57 32', '104 55 37 19 99 59 68 72 101 46 99 63 16 87 5 57 32'],
 ]) test(`Code 128 by other makers ${held}`, () => { const known = drawn(held).map((x) => x.join(' ')); for (const w of ways) assert.ok(known.includes(w), w); });
 
@@ -48,7 +49,11 @@ test('GS1-128 at random: always includes the way zint draws it', async () => {
     assert.equal(thin(drawings('Code128', held)[0]), s.replace(/^0+|0+$/g, ''), shown); // the first one tried, too
   }
 });
+test('Code 128 with control characters: always includes the way zint draws it; GS1 may be in one set throughout', async () => {
+  for (let i = 0; i < 300; i++) { const text = some(int(2, 12), ['abcdef0123456789\t\r', 'aBcD01234567\t\r\x1d-', 'ABCD0123456789\t'][i % 3]); assert.ok(drawings('Code128', text).map(thin).includes(await made('Code128', text)), JSON.stringify(text)); }
+  const starts = new Set(drawn('|0109501101530003').map((x) => x[0])); assert.deepEqual([...starts].sort(), [103, 104, 105]);
+});
 test('Code 128: every drawing says exactly the text', () => {
-  const says = ([first, ...rest]) => { let set = 'ABC'[first - 103], out = ''; for (const v of rest) if (v === 102) out += FNC1; else if (set === 'C' ? v > 99 : v > 98) set = { 99: 'C', 100: 'B', 101: 'A' }[v]; else out += set === 'C' ? String(v).padStart(2, '0') : String.fromCharCode(set === 'A' && v > 63 ? v - 64 : v + 32); return out; };
+  const says = ([first, ...rest]) => { let set = 'ABC'[first - 103], out = ''; let once = ''; for (const v of rest) if (v === 102) out += FNC1; else if (v === 98 && set !== 'C') once = set === 'A' ? 'B' : 'A'; else if (once) { out += String.fromCharCode(once === 'A' && v > 63 ? v - 64 : v + 32); once = ''; } else if (set === 'C' ? v > 99 : v > 98) set = { 99: 'C', 100: 'B', 101: 'A' }[v]; else out += set === 'C' ? String(v).padStart(2, '0') : String.fromCharCode(set === 'A' && v > 63 ? v - 64 : v + 32); return out; };
   for (let i = 0; i < 1500; i++) { const text = some(int(1, 16), ['0123456789', '0123456789AB' + FNC1, '01234567aZ \t\x00_`~' + FNC1][i % 3]), all = drawn(text); assert.ok(all.length, JSON.stringify(text)); for (const d of all) assert.equal(says(d), text, d.join(' ')); }
 });

@@ -77,20 +77,24 @@ const signs = (codes, i, set) => {
 };
 // The shortest way, as zint and other makers do it. Several are often equally short: order is the choice between them, and
 // stay prefers not to change sets yet.
+// One character of the other letter set may also be written after a shift sign (98), which leaves the set as it is.
 function shortest(codes, order, stay) {
   const n = codes.length, rest = { A: Array(n + 1).fill(0), B: Array(n + 1).fill(0), C: Array(n + 1).fill(0) }, out = [];
-  const cost = (i, s) => { const x = signs(codes, i, s); return x ? 1 + rest[s][i + x[1]] : Infinity; };
+  const shift = (i, s) => (s === 'C' ? null : signs(codes, i, s === 'A' ? 'B' : 'A'));
+  const cost = (i, s) => { const x = signs(codes, i, s); return x ? 1 + rest[s][i + x[1]] : shift(i, s) ? 2 + rest[s][i + 1] : Infinity; };
   for (let i = n - 1; i >= 0; i--) { const c = { A: cost(i, 'A'), B: cost(i, 'B'), C: cost(i, 'C') }, other = 1 + Math.min(c.A, c.B, c.C); for (const s of 'ABC') rest[s][i] = Math.min(c[s], other); }
   for (let i = 0, set = ''; i < n;) {
     let best = Infinity, pick = '';
     for (const s of (stay ? set : '') + order) { const c = cost(i, s) + (s === set ? 0 : 1); if (c < best) { best = c; pick = s; } }
     if (pick !== set) { out.push(set ? TO[pick] : START[pick]); set = pick; }
-    const [v, took] = signs(codes, i, set); out.push(v); i += took;
+    const own = signs(codes, i, set), [v, took] = own || shift(i, set); if (!own) out.push(98); out.push(v); i += took;
   }
   return out;
 }
-// The rules in the standard (ISO/IEC 15417): four digits or more (two after the first FNC1) go in pairs, with a spare one last at the start of a code and
-// first later on. Makers differ in the set used at the start and after pairs, and in whether they count digits across an FNC1.
+// The rules in the standard (ISO/IEC 15417): four digits or more (two after the first FNC1) go in pairs, with a spare one last
+// at the start of a code and first later on. A character of the other letter set comes after a shift sign if the next one that
+// only one set has belongs to the set in use. Makers differ in the set used at the start and after pairs, and in whether they
+// count digits across an FNC1.
 function standard(codes, first, later, across) {
   const out = []; let set = '', i = 0;
   const run = (k, over) => { let n = 0; for (; DIGIT(codes[k]) || (over && codes[k] === F1); k++) if (codes[k] !== F1) n++; return n; };
@@ -101,7 +105,11 @@ function standard(codes, first, later, across) {
     if (codes[i] !== F1) {
       const n = run(i);
       if (set === 'C' ? n < 2 : n >= 4 && run(i, across) % 2 === 0) go(set === 'C' ? letters() : 'C');
-      if (!signs(codes, i, set)) go(set === 'A' ? 'B' : 'A');
+      if (!signs(codes, i, set)) {
+        const other = set === 'A' ? 'B' : 'A', next = codes.slice(i + 1).find((x) => x < 32 || (x > 95 && x !== F1));
+        if (next !== undefined && signs([next], 0, set)) { out.push(98, signs(codes, i, other)[0]); i++; continue; }
+        go(other);
+      }
     }
     const [v, took] = signs(codes, i, set); out.push(v); i += took;
   }
@@ -120,7 +128,7 @@ function code128(text) {
     const go = (s) => { if (s !== set) { out.push(set ? TO[s] : START[s]); set = s; } };
     while (i < codes.length && ok) {
       if (codes[i] === F1) {
-        const k = run(i + 1), next = (k >= Math.min(least, 4) || (k >= 2 && i + 1 + k === codes.length && least < 999)) && (k % 2 === 0 || spare === 'last') ? 'C' : codes[i + 1] < 32 ? 'A' : set && set !== 'C' ? set : order[0];
+        const k = run(i + 1), next = ((least < 999 && k >= Math.min(least, 4)) || (k >= 2 && i + 1 + k === codes.length && least < 999)) && (k % 2 === 0 || spare === 'last') ? 'C' : codes[i + 1] < 32 ? 'A' : set && set !== 'C' ? set : order[0];
         if (!set || (early && next !== set)) go(next); out.push(102); i++; continue;
       }
       const n = run(i), whole = i === 0 && n === codes.length;
