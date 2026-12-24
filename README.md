@@ -16,7 +16,7 @@ A QR code and barcode reader and generator that works entirely on your own devic
 
 - With the camera, from photos (also HEIC on Android 9 or later) and screenshots, or from a picture shared by another app; several codes at once
 - QR, Micro QR, rMQR, Data Matrix, Aztec, PDF417, EAN, UPC, Code 128, Code 39, Code 93, Codabar, ITF, DataBar and more, at any angle
-- Barcodes are checked a second time against the picture, to avoid showing a wrong number
+- Barcodes are checked a second time against the picture, to avoid showing a wrong number; one that may be misread is marked
 - Recognises links, Wi-Fi, contacts, calendar events, email, phone numbers, messages and locations. The full link is always shown, and nothing opens by itself
 - On Android: every back camera, zoom, torch and tap to focus
 - On a computer: paste or drop a picture, scan the screen, or switch the webcam on and off

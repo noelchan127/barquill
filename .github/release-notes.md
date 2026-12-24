@@ -15,57 +15,38 @@ Barquill is a QR code and barcode reader and generator that works entirely on yo
 
 The Windows app is not code-signed, so Windows may show "Windows protected your PC" the first time: choose **More info → Run anyway**.
 
-### v1.2.0
-
-**New**
-- **GS1 codes** (cartons, medicines, freight) can be made as GS1-128, Data Matrix, QR, rMQR or Aztec, with check digits and dates checked. "Make this code" keeps a scanned GS1 code as GS1.
-- **HEIC photos on Android** ("High efficiency" pictures) can be scanned, chosen or shared. Needs Android 9 or later.
-- Phones show number keys for barcodes that hold only numbers.
+### New in v1.3.0
 
 **Scanning**
-- Large photos show the first codes much sooner, while the rest is still being read.
-- The second check of barcodes takes about half the time or less, and now also works for most GS1 barcodes, which were slow to scan before.
-- Taps on a result are ignored for half a second after another code takes its place, so the wrong link is not opened.
-- UPC-E barcodes show the 8 digits printed on the pack, also in saved history.
-- The same code twice in one picture counts once, and several pictures are read one after the other.
-- Location codes that hold only an address or a pin open at the right place, and place names keep a plus sign.
-- Calendar events no longer show a reminder's text as their details.
-- On Android, one camera that the phone does not describe no longer stops the others.
-
-**Create**
-- QR codes with accents, curly quotes, ° and other symbols are read correctly by other scanners too. Other square codes do the same for symbols such as € and Chinese characters.
-- Phone numbers with letters, and email addresses typed as a link, are pointed out instead of giving a wrong code.
-- In Safari (iPhone, iPad, Mac) the scan check now really tests a blurred picture.
-- File names keep accents. SVG files with a round logo suit more print programs.
-
-**History and other**
-- The web version stays in step when open in several windows.
-- Longer messages stay on screen longer.
-- On Windows, a second Save window can no longer be opened behind the first.
-
-### v1.1.0
-
-**Scanning on a computer (Windows and web)**
-- A **Stop webcam** button goes back to Open a picture, Paste and Scan the screen. Before, there was no way back once the webcam was on. **Escape** closes the result, then turns off the webcam.
-- An unplugged or refused webcam is reported, with **Try again** and **Back**, and is not retried by itself.
-- The camera buttons fit narrow and short windows, and stay clear of the result.
-- The zoom level is easier to read over white paper. On a Mac, the paste hints say ⌘V.
-- If the scanner cannot start, the message is shown and pasted or dropped pictures are answered.
+- Many GS1 and Code 128 barcodes (cartons, parcels, medicines, stock labels) that were slow to scan are now read quickly.
+- Tilted barcodes are found more reliably, especially small ones and those in sharp pictures.
+- Tiny codes in small pictures and screenshots can be read: if nothing is found, the picture is enlarged and tried again.
+- Coloured barcodes, such as red on white, are no longer refused.
+- A Code 128 barcode or damaged PDF417 code that may be misread is now marked, from photos and the live camera. With the camera, the mark goes once a clearer look confirms the code.
+- The live camera no longer sometimes counts one scan twice.
+- With several pictures, the same code counts once, and pictures that cannot be opened are mentioned.
+- Location codes with a pin show the name of the place without its coordinates in front.
+- Short product numbers are no longer called book numbers, and DataBar, Telepen and film codes have proper names.
 
 **History**
-- **All** chooses the codes on screen, and says how many chosen codes a filter hides. Clearing history also ends choosing.
-- A note being typed is kept when you tap Star. Holding the right mouse button no longer starts choosing.
+- Codes are still saved after the browser drops its storage connection, which can happen in Safari. Before, everything scanned after that was lost when the page was closed.
+- If the device is full, codes that could not be saved are saved once there is room.
+- A code that was just deleted is saved again if you scan it again straight away.
+- Saving a code you made no longer counts as a scan.
 
 **Create**
-- Saving a code always records the code you saved, even if the form changes while the Save dialog is open.
-- Ticking All day or changing Wi-Fi security keeps your place in the form.
+- SVG files of barcodes with hidden control characters open properly.
 
-**Other**
-- Contacts in the compact (MECARD) format are saved as a contact file with every field: company, job title, website, address, birthday and note.
-- Backup and spreadsheet files are named with today's local date.
-- Pictures shared, pasted or dropped while a pop-up is open close it first.
-- Updated Tauri, which runs the Windows app.
+**Android**
+- Coming back to Scan no longer brings up a code from before.
+- Back works the first time after leaving History while choosing codes.
+- Copying a very large selection no longer risks closing the app, and suggests exporting instead.
+- Temporary copies of photos are cleared when the app starts.
+- The app is about 190 KB smaller.
 
-### v1.0.0
+**Windows and web**
+- The camera list is easier to read in the light theme.
 
-First release.
+**Updated components**
+- AndroidX Core 1.16.0 → 1.20.0
+- Build tools: Android Gradle Plugin 8.13.2 → 9.5.3, and Gradle 9.9.4
