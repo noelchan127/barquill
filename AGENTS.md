@@ -40,7 +40,7 @@ Fully offline QR code and barcode reader and generator: Windows (Tauri), Android
 | `tests/smoke/` | `android.sh` on an emulator with a simulated camera; `windows.mjs` on the portable and installed app |
 
 ## Releasing (only when the owner asks for it)
-1. Version in `package.json` (and `package-lock.json`, `desktop/Cargo.toml`, `desktop/Cargo.lock`); `.github/release-notes.md`; README if features changed; regenerate `desktop/THIRD_PARTY_LICENSES.md` if its libraries changed (the app itself stays out of it).
+1. Version in `package.json` (and `package-lock.json`, `desktop/Cargo.toml`, `desktop/Cargo.lock`); `.github/release-notes.md` (only what changed since the last release, without earlier versions); README if features changed; regenerate `desktop/THIRD_PARTY_LICENSES.md` if its libraries changed (the app itself stays out of it).
 2. Push to `main` and wait for the build and its tests.
 3. Run the **Build** workflow on `main` with `release` ticked and the same version. It makes the tag, the release and the web version on GitHub Pages.
 - Links in the app and on the owner's home page point to `/releases/latest`, so they need no change.
