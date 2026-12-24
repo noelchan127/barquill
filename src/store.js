@@ -13,18 +13,25 @@ function openDatabase() {
   });
 }
 // The browser may drop the connection while the page stays open (Safari does, in the background). Everything saved after that
-// would be lost, so a failed step is tried once more on a new connection. Steps keep their order: they wait for the same one.
+// would be lost, so a failed step is tried once more on a new connection.
 export async function database(open = openDatabase) {
-  let db = open(); await db;
-  const once = (d, mode, work) => new Promise((ok, no) => { const t = d.transaction(STORE, mode), out = work(t.objectStore(STORE)); if (mode === 'readwrite' && t.commit) t.commit(); t.oncomplete = () => ok(out && out.result); t.onerror = t.onabort = () => no(t.error || new Error('stopped')); });
-  const run = async (mode, work) => {
-    const mine = db;
-    try { return await once(await mine, mode, work); } catch (e) {
-      if (e && e.name === 'QuotaExceededError') throw e;
-      if (db === mine) { mine.then((d) => d.close()).catch(() => {}); db = open(); }
-      return once(await db, mode, work);
+  let db = open(), before = Promise.resolve(), mending = 0; await db;
+  // Only the abort event: a failed request reports an error first, when the reason is not known yet, and then always aborts.
+  const once = (d, mode, work) => new Promise((ok, no) => { const t = d.transaction(STORE, mode), out = work(t.objectStore(STORE)); if (mode === 'readwrite' && t.commit) t.commit(); t.oncomplete = () => ok(out && out.result); t.onabort = () => no(t.error || new Error('stopped')); });
+  // Steps start at once, so that nothing waits if the app is closed, and the database keeps their order. After a failure they
+  // wait for the ones before them: otherwise a deleted code could come back, saved again after it was deleted.
+  const step = async (mode, work, earlier) => {
+    if (!mending) {
+      const mine = db;
+      try { return await once(await mine, mode, work); } catch (e) {
+        if (e && e.name === 'QuotaExceededError') throw e;
+        if (db === mine) { mine.then((d) => d.close()).catch(() => {}); db = open(); db.catch(() => {}); }
+      }
     }
+    mending++;
+    try { await earlier; return await once(await db, mode, work); } finally { mending--; }
   };
+  const run = (mode, work) => { const mine = step(mode, work, before); before = Promise.allSettled([before, mine]); return mine; };
   return { all: () => run('readonly', (s) => s.getAll()), put: (items) => run('readwrite', (s) => { items.forEach((i) => s.put(i)); }), remove: (ids) => run('readwrite', (s) => { ids.forEach((i) => s.delete(i)); }), clear: () => run('readwrite', (s) => { s.clear(); }) };
 }
 
@@ -40,7 +47,7 @@ export function clean(x) {
 const join = (old, x) => Object.assign(old, { first: Math.min(old.first, x.first), at: Math.max(old.at, x.at), times: Math.max(old.times, x.times), note: old.note || x.note, fav: old.fav || x.fav, unsure: old.unsure && x.unsure, gs1: old.gs1 ?? x.gs1 });
 
 export class History {
-  constructor(db) { this.db = db; this.items = []; this.byKey = new Map(); this.problem = ''; this.edits = 0; this.changed = () => {}; this.wrote = () => {}; }
+  constructor(db) { this.db = db; this.items = []; this.byKey = new Map(); this.problem = ''; this.owed = new Set(); this.edits = 0; this.changed = () => {}; this.wrote = () => {}; }
   async load() {
     if (!this.db) return;
     const waiting = this.items; // scanned while the database was still opening
@@ -56,23 +63,31 @@ export class History {
     const one = new Map(), extra = [], mended = new Set();
     for (const x of all) { const old = one.get(key(x)); if (!old) { one.set(key(x), x); continue; } join(old, x); if (x.note && !old.note.includes(x.note)) old.note = (old.note + '\n' + x.note).slice(0, 5000); mended.add(old); extra.push(x.id); }
     this.items = [...one.values()]; this.index();
-    if (extra.length) this.write((d) => Promise.all([d.put([...mended]), d.remove(extra)]));
+    if (extra.length) this.write((d) => Promise.all([d.put([...mended]), d.remove(extra)]), [...[...mended].map((i) => i.id), ...extra]);
   }
   index() { this.items.sort((a, b) => b.at - a.at); this.byKey = new Map(this.items.map((i) => [key(i), i])); }
-  write(work) { this.edits++; if (this.db) work(this.db).then(() => this.wrote()).catch((e) => { this.problem = String((e && e.message) || e); this.changed(); }); }
+  // ids: what it is about. What could not be saved is owed, and made good as soon as saving works again.
+  write(work, ids) {
+    this.edits++; if (!this.db) return;
+    work(this.db).then(() => { this.wrote(); if (this.owed.size) this.settle(); }).catch((e) => { ids.forEach((i) => this.owed.add(i)); this.problem = String((e && e.message) || e); this.changed(); });
+  }
+  settle() {
+    const ids = [...this.owed], here = this.items.filter((i) => this.owed.has(i.id)), gone = ids.filter((id) => !here.some((i) => i.id === id)); this.owed.clear();
+    Promise.all([this.db.put(here), this.db.remove(gone)]).then(() => { if (this.owed.size) return; this.problem = ''; this.wrote(); this.changed(); }).catch(() => { ids.forEach((i) => this.owed.add(i)); });
+  }
   find(x) { return this.byKey.get(key(x)); }
   // A code scanned before moves to the top and counts up, keeping its note and star. Making or saving it again is no scan.
   add(x, now = Date.now()) {
     const old = this.find(x);
     let item;
     if (old) { item = Object.assign(old, { at: now, times: old.times + (x.source === 'Created' ? 0 : 1), unsure: old.unsure && !!x.unsure, gs1: x.gs1 ?? old.gs1 }); this.items.splice(this.items.indexOf(old), 1); } else { item = clean({ ...x, id: newId(), first: now, at: now, times: 1 }); if (!item) return null; this.byKey.set(key(item), item); }
-    this.items.unshift(item); this.write((d) => d.put([item])); this.changed();
+    this.items.unshift(item); this.write((d) => d.put([item]), [item.id]); this.changed();
     return item;
   }
-  update(id, change) { const i = this.items.find((x) => x.id === id); if (!i) return; Object.assign(i, change); this.write((d) => d.put([i])); this.changed(); }
+  update(id, change) { const i = this.items.find((x) => x.id === id); if (!i) return; Object.assign(i, change); this.write((d) => d.put([i]), [id]); this.changed(); }
   remove(ids) {
     const gone = new Set(ids), out = this.items.filter((i) => gone.has(i.id));
-    this.items = this.items.filter((i) => !gone.has(i.id)); this.index(); this.write((d) => d.remove(ids)); this.changed();
+    this.items = this.items.filter((i) => !gone.has(i.id)); this.index(); this.write((d) => d.remove(ids), ids); this.changed();
     return out; // for undo
   }
   merge(list) {
@@ -84,7 +99,7 @@ export class History {
       if (ids.has(x.id)) x.id = newId(); ids.add(x.id);
       this.items.push(x); this.byKey.set(key(x), x); touched.push(x); added++;
     }
-    this.index(); this.write((d) => d.put(touched)); this.changed();
+    this.index(); this.write((d) => d.put(touched), touched.map((x) => x.id)); this.changed();
     return added;
   }
   backup() { return JSON.stringify({ app: 'barquill', kind: 'history', version: 1, saved: new Date().toISOString(), items: this.items }, null, 1); }

@@ -8,7 +8,9 @@ export function barAngles({ data, width: w, height: h }, most = 1, box = { x: 0,
   for (let by = Math.max(step, box.y); by + (B + 1) * step < low; by += B * step) for (let bx = Math.max(step, box.x); bx + (B + 1) * step < right; bx += B * step) {
     let xx = 0, yy = 0, xy = 0;
     for (let y = 0; y < B; y++) for (let x = 0, o = ((by + y * step) * w + bx) * 4 + 1; x < B; x++, o += 4 * step) {
-      const gx = data[o + 4] - data[o - 4], gy = data[o + 4 * w] - data[o - 4 * w]; xx += gx * gx; yy += gy * gy; xy += gx * gy;
+      // All eight neighbours, weighed (Scharr) so that every direction counts alike; with only four, sharp pictures were 2 to 6 degrees off.
+      const n = o - 4 * w, m = o + 4 * w, nw = data[n - 4], ne = data[n + 4], sw = data[m - 4], se = data[m + 4];
+      const gx = ((ne + se - nw - sw) * 3 + (data[o + 4] - data[o - 4]) * 10) / 16, gy = ((sw + se - nw - ne) * 3 + (data[m] - data[n]) * 10) / 16; xx += gx * gx; yy += gy * gy; xy += gx * gy;
     }
     const energy = xx + yy; if (energy < B * B * 250) continue;
     const one = Math.hypot(xx - yy, 2 * xy) / energy; if (one < 0.45) continue; // 1: one direction only
@@ -35,6 +37,10 @@ export function slanted(image, [tl, tr, br, bl]) {
   const line = Math.atan2(tr.y - tl.y + br.y - bl.y, tr.x - tl.x + br.x - bl.x) * 180 / Math.PI, off = Math.abs(a - line) % 180;
   return Math.min(off, 180 - off) > 5;
 }
+
+// Not quite upright on purpose: with bars exactly upright every line meets the pixels at the same places, and bars of two
+// pixels or less are missed on all of them alike. At a slight slant the lines differ (measured: 1 degree does best).
+export const straightened = (image, deg) => turned(image, deg + 1);
 
 // The picture turned by -deg, in grey, and where a point in it came from.
 export function turned({ data, width: w, height: h }, deg) {

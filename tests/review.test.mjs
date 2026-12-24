@@ -53,18 +53,40 @@ test('GS1: what counts as it, and what is wrong with it', () => {
 
 // ---------------------------------------------------------------- second review (after 1.2.0)
 test('live camera: a look that does not bear a code out, while it stays in view, does not make it count twice', () => {
-  const none = () => false, showing = () => true, see = (text, checked, now, shows = showing) => confirmed({ format: 'Code128', text, checked }, now, shows);
+  const none = () => false, showing = () => true, see = (text, checked, now, shows = showing) => { const r = confirmed({ format: 'Code128', text, checked }, now, shows); return r ? r.what + (r.unsure ? '?' : '') : ''; };
   assert.deepEqual([see('A', 'unknown', 0), see('A', 'yes', 100), see('A', 'doubtful', 200), see('A', 'yes', 300), see('A', 'yes', 400)], ['', 'new', '', '', '']);
-  assert.deepEqual([see('B', 'doubtful', 0), see('B', 'doubtful', 100), see('B', 'doubtful', 200), see('B', 'doubtful', 300)], ['', '', '', 'new']);
+  // Never borne out: shown, but marked, also when pointed at again; the mark goes once a look bears it out.
+  assert.deepEqual([see('B', 'doubtful', 0), see('B', 'doubtful', 100), see('B', 'doubtful', 200), see('B', 'doubtful', 300), see('B', 'doubtful', 400), see('B', 'doubtful', 3000, none), see('B', 'yes', 3100), see('B', 'yes', 3200)], ['', '', '', 'new?', '', 'again?', 'sure', '']);
+  assert.deepEqual([see('C', 'yes', 0), see('C', 'doubtful', 100), see('C', 'doubtful', 200), see('C', 'doubtful', 300)], ['', '', '', 'new']); // borne out once
   assert.equal(see('A', 'yes', 3000, none), 'again'); assert.equal(see('A', 'yes', 3100, none), ''); assert.deepEqual([see('A', 'yes', 20000), see('A', 'yes', 20100)], ['', 'new']);
-  const itf = (text, now) => confirmed({ format: 'ITF', text, checked: 'yes' }, now, showing); assert.deepEqual([itf('1234', 0), itf('1234', 1), itf('1234', 2), itf('1234', 3)], ['', '', '', 'new']); assert.deepEqual([itf('12345678901231', 0), itf('12345678901231', 1)], ['', 'new']);
+  const other = (format, text, checked, now) => { const r = confirmed({ format, text, checked }, now, showing); return r ? r.what + (r.unsure ? '?' : '') : ''; };
+  assert.deepEqual([0, 1, 2, 3].map((t) => other('ITF', '1234', 'yes', t)), ['', '', '', 'new']); assert.deepEqual([0, 1].map((t) => other('ITF', '12345678901231', 'yes', t)), ['', 'new']);
+  assert.deepEqual([0, 1, 2, 3].map((t) => other('PDF417', 'x', 'unknown', t)), ['', '', '', 'new?']); assert.deepEqual([0, 1, 2, 3].map((t) => other('DataBarOmni', 'x', 'unknown', t)), ['', '', '', 'new']); assert.deepEqual([0, 1].map((t) => other('QRCode', 'x', 'unknown', t)), ['', 'new']);
 });
+// An imitation of the database whose connection can be dropped: steps under way then stop a moment later, new ones fail at once.
+function imitation() {
+  const kept = new Map(), all = []; let why = null;
+  const open = async () => {
+    const d = { dead: false, under: [], close() {}, transaction() {
+      if (d.dead) throw Object.assign(new Error('closing'), { name: 'InvalidStateError' });
+      const steps = [], t = { error: null, objectStore: () => ({ put: (i) => steps.push(() => kept.set(i.id, i)), delete: (i) => steps.push(() => kept.delete(i)), getAll: () => ({ result: [...kept.keys()] }) }) }; d.under.push(t);
+      setTimeout(() => { if (t.over) return; t.over = true; if (why) { if (t.onerror) t.onerror(); t.error = Object.assign(new Error(why), { name: why }); t.onabort(); } else { steps.forEach((s) => s()); t.oncomplete(); } }, 2); return t;
+    } }; all.push(d); return d;
+  };
+  return { kept, open, all, fail: (name) => { why = name; }, drop: (late = 10) => { const d = all.at(-1); d.dead = true; for (const t of d.under) if (!t.over) { t.over = true; setTimeout(() => { t.error = Object.assign(new Error('lost'), { name: 'AbortError' }); t.onabort(); }, late); } } };
+}
 test('history: saving goes on after the browser dropped the database connection, in the same order', async () => {
-  const kept = new Map(); let opened = 0;
-  const open = async () => { const mine = ++opened; return { close() {}, dead: false, transaction() { if (this.dead) throw Object.assign(new Error('closing'), { name: 'InvalidStateError' }); const t = { objectStore: () => ({ put: (i) => { kept.set(i.id, mine); }, delete: (i) => { kept.delete(i); }, getAll: () => ({ result: [...kept.keys()] }) }) }; setTimeout(() => t.oncomplete(), 1); return t; }, set lost(v) { this.dead = v; } }; };
-  let first; const db = await database(async () => { const d = await open(); first ||= d; return d; }); await db.put([{ id: 'a' }]); first.lost = true;
-  await Promise.all([db.put([{ id: 'b' }]), db.remove(['b']), db.put([{ id: 'c' }])]); assert.deepEqual(await db.all(), ['a', 'c']); assert.equal(opened, 2);
-  const full = await database(async () => { opened++; return { close() {}, transaction() { throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); } }; }); const was = opened; await assert.rejects(full.put([{ id: 'x' }]), /full/); assert.equal(opened, was);
+  const m = imitation(), db = await database(m.open); await db.put([{ id: 'a' }]); m.drop();
+  await Promise.all([db.put([{ id: 'b' }]), db.remove(['b']), db.put([{ id: 'c' }])]); assert.deepEqual(await db.all(), ['a', 'c']); assert.equal(m.all.length, 2);
+  // Dropped in the middle of saving: what came later must not overtake it, whether it was asked for before or after it failed.
+  const x = db.put([{ id: 'x' }]); await new Promise((r) => setTimeout(r)); m.drop(10); const gone = db.remove(['x']); await new Promise((r) => setTimeout(r, 5)); const y = db.put([{ id: 'y' }]), yGone = db.remove(['y', 'c']);
+  await Promise.all([x, gone, y, yGone]); assert.deepEqual(await db.all(), ['a']); assert.equal(m.all.length, 3);
+});
+test('history: a full device is reported as that, without trying again, and what is owed is saved later', async () => {
+  const m = imitation(), h = new History(await database(m.open)), wait = () => new Promise((r) => setTimeout(r, 20)), add = (text) => h.add({ text, format: 'QRCode', source: 'Camera' });
+  const first = add('one'), old = add('old'); await wait(); m.fail('QuotaExceededError'); add('two'); h.remove([old.id]); await wait();
+  assert.equal(h.problem, 'QuotaExceededError'); assert.equal(m.all.length, 1); assert.deepEqual([...m.kept.keys()], [first.id, old.id]);
+  m.fail(null); add('three'); await wait(); await wait(); assert.equal(h.problem, ''); assert.deepEqual([...m.kept.values()].map((i) => i.text).sort(), ['one', 'three', 'two']);
 });
 test('history: making a code is not a scan', () => {
   const h = new History(null), made = { text: 'a', format: 'QRCode', source: 'Created' }; h.add(made); h.add(made); assert.equal(h.items[0].times, 1); h.add({ ...made, source: 'Camera' }); assert.equal(h.items[0].times, 2); h.add(made); assert.equal(h.items[0].times, 2);

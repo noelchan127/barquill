@@ -199,7 +199,7 @@ public class MainActivity extends ComponentActivity {
     }
 
     /** Tells the page how saving went, so that a cancelled save does not count. */
-    private void saved(boolean ok) { runOnUiThread(() -> web.evaluateJavascript("window.__saved && window.__saved(" + ok + ")", null)); }
+    private void saved(boolean ok) { runOnUiThread(() -> { if (!isDestroyed()) web.evaluateJavascript("window.__saved && window.__saved(" + ok + ")", null); }); }
 
     private void say(String text) { runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_SHORT).show()); }
 
@@ -266,6 +266,7 @@ public class MainActivity extends ComponentActivity {
         root.addView(picture, place(Integer.parseInt(r[0]), Integer.parseInt(r[1]), Integer.parseInt(r[2]), Integer.parseInt(r[3])));
         web.setBackgroundColor(Color.TRANSPARENT);
         camera = new NativeCamera(this, picture, () -> {
+            if (isDestroyed()) return;
             if (camera.running()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             web.evaluateJavascript("window.__cameraChanged && window.__cameraChanged()", null);
@@ -369,9 +370,9 @@ public class MainActivity extends ComponentActivity {
 
     @Override
     protected void onDestroy() {
+        camera.close(); // first: it lets go of a request that waits for a picture
         root.removeView(web);
         web.destroy();
-        camera.close();
         super.onDestroy();
     }
 

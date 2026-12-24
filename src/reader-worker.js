@@ -1,8 +1,15 @@
 // Reads and makes codes off the main thread. The engine (zxing-cpp, WebAssembly) is passed in, so nothing is ever downloaded.
 import { prepareZXingModule, readBarcodes, writeBarcode } from 'zxing-wasm/full';
 import { FLAT, LIVE, PHOTO, codesIn } from './looks.js';
-import { barAngles, turned } from './straighten.js';
+import { barAngles, straightened } from './straighten.js';
 import { isBars } from './confirm.js';
+
+// Brightness only, weighed as the engine does: the checks look at one channel, in which red on white or black on blue is blank.
+function grey(image) {
+  const p = new Uint32Array(image.data.buffer);
+  for (let i = 0; i < p.length; i++) { const v = p[i]; p[i] = 0xff000000 | (((306 * (v & 255) + 601 * ((v >>> 8) & 255) + 117 * ((v >>> 16) & 255) + 512) >>> 10) * 0x010101); }
+  return image;
+}
 
 let canvas, ctx;
 // grow: how many times larger it may be made, for tiny codes
@@ -14,7 +21,7 @@ function pixels(bitmap, crop, maxSide, grow = 1) {
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); // transparent images would otherwise read as black
   ctx.imageSmoothingEnabled = true; ctx.drawImage(bitmap, c.x, c.y, c.w, c.h, 0, 0, w, h);
-  return { image: ctx.getImageData(0, 0, w, h), toSource: (p) => ({ x: p.x / k + c.x, y: p.y / k + c.y }) };
+  return { image: grey(ctx.getImageData(0, 0, w, h)), toSource: (p) => ({ x: p.x / k + c.x, y: p.y / k + c.y }) };
 }
 
 // A camera picture from the Android shell: brightness only, in the sensor's orientation. Turns the wanted part upright.
@@ -35,7 +42,7 @@ async function read(bitmap, crop, maxSide, way, live) {
   const codes = [];
   for (const a of barAngles(got.image, live ? 1 : 3)) {
     if (!live && Math.min(Math.abs(a), 90 - Math.abs(a)) < 3) continue; // already read that way
-    const turn = turned(got.image, a); codes.push(...await codesIn(turn.image, (p) => got.toSource(turn.toSource(p)), live ? FLAT : { ...PHOTO, tryRotate: false }, live));
+    const turn = straightened(got.image, a); codes.push(...await codesIn(turn.image, (p) => got.toSource(turn.toSource(p)), live ? FLAT : { ...PHOTO, tryRotate: false }, live));
   }
   return { ms: performance.now() - t, codes };
 }
@@ -70,7 +77,7 @@ self.onmessage = async ({ data }) => {
       // A photo gives no second look, so a damaged PDF417 is read again at other sizes; without a match it is marked as unsure.
       if (r.codes.some((c) => c.format.includes('PDF417') && c.checked !== 'yes')) {
         const again = new Set();
-        for (const side of [1500, 2600]) (await read(data.bitmap, null, Math.min(side, big * 0.85))).codes.forEach((c) => again.add(c.text));
+        for (const side of new Set([1500, 2600].map((s) => Math.min(s, big * 0.85)))) (await read(data.bitmap, null, side)).codes.forEach((c) => again.add(c.text));
         r.codes.forEach((c) => { if (c.format.includes('PDF417') && c.checked !== 'yes' && !again.has(c.text)) c.unsure = true; });
       }
       self.postMessage({ id, ok: true, ...r });

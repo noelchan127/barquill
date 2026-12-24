@@ -77,11 +77,12 @@ final class NativeCamera {
     private String mainId, currentId;
     private final List<Lens> lenses = new ArrayList<>();
     private String lens = "";
-    private boolean wanted = true, front;
+    private volatile boolean wanted = true;
+    private boolean front;
 
     private byte[] frame;
     private int frameW, frameH, frameRotation;
-    private long frameNumber, servedNumber;
+    private long frameNumber, servedNumber, frameAt;
 
     private volatile String state = "starting", error = "", info = "";
     private volatile long firstPicture;
@@ -112,7 +113,7 @@ final class NativeCamera {
         future.addListener(() -> {
             try {
                 provider = future.get();
-                if (!wanted || camera != null) return;
+                if (!wanted || camera != null || activity.isDestroyed()) return;
                 if (lenses.isEmpty()) findLenses();
                 bind(byLabel("1×")); // always opens on the main lens
             } catch (Exception e) { fail(e); }
@@ -238,6 +239,8 @@ final class NativeCamera {
             if (stride == w) b.get(out, 0, Math.min(out.length, b.remaining()));
             else for (int y = 0; y < h; y++) { b.position(y * stride); b.get(out, y * w, w); }
             synchronized (frameLock) {
+                if (!wanted) return; // paused while this one was being copied
+                frameAt = SystemClock.elapsedRealtime();
                 frame = out; frameW = w; frameH = h; frameRotation = image.getImageInfo().getRotationDegrees(); frameNumber++;
                 frameLock.notifyAll();
             }
@@ -253,7 +256,8 @@ final class NativeCamera {
         byte[] data; int w, h, r;
         synchronized (frameLock) {
             if (frameNumber == servedNumber) try { frameLock.wait(300); } catch (InterruptedException ignored) { }
-            boolean fresh = frameNumber != servedNumber && frame != null;
+            // After the app was in the background the last picture may be from long before; it is not served.
+            boolean fresh = frameNumber != servedNumber && frame != null && SystemClock.elapsedRealtime() - frameAt < 1000;
             data = fresh ? frame : new byte[0]; w = fresh ? frameW : 0; h = fresh ? frameH : 0; r = frameRotation;
             servedNumber = frameNumber;
         }
@@ -305,5 +309,10 @@ final class NativeCamera {
         changed.run();
     }
 
-    void close() { worker.shutdown(); }
+    /** The screen is gone. CameraX lets go of the camera by itself; doing it here could take it from a new screen, as they share it. */
+    void close() {
+        wanted = false;
+        synchronized (frameLock) { frame = null; frameLock.notifyAll(); }
+        worker.shutdown();
+    }
 }

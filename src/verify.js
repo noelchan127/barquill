@@ -5,20 +5,19 @@ import { drawings, STEP } from './bars.js';
 
 const SOFT = [0.2, 0.35, 0.6, 0.9, 1.3]; // how blurred the picture may be, in bar widths; the first is for sharp close-ups
 const drawn = new Map();
-function drawing(pattern) {
+// The pattern at one of these softnesses, worked out only when needed.
+function drawing(pattern, soft) {
   let d = drawn.get(pattern);
-  if (d) return d;
-  const pad = 8, n = pattern.length + 2 * pad * STEP;
-  d = SOFT.map((s) => {
+  if (!d) { if (drawn.size > 120) drawn.clear(); drawn.set(pattern, d = []); }
+  if (!d[soft]) {
+    const s = SOFT[soft], pad = 8, n = pattern.length + 2 * pad * STEP;
     const out = new Float32Array(n), reach = Math.ceil(3 * s * STEP), k = [];
     for (let i = -reach; i <= reach; i++) k.push(Math.exp(-((i / STEP / s) ** 2) / 2));
     const sum = k.reduce((a, b) => a + b);
     for (let i = 0; i < n; i++) { let v = 0; for (let j = -reach; j <= reach; j++) { const m = i + j - pad * STEP; if (pattern[m] === '1') v += k[j + reach]; } out[i] = v / sum; }
-    return { out, pad };
-  });
-  if (drawn.size > 120) drawn.clear();
-  drawn.set(pattern, d);
-  return d;
+    d[soft] = { out, pad };
+  }
+  return d[soft];
 }
 
 // How alike the two are, judged stretch by stretch so that one wrong digit cannot hide among eleven right ones.
@@ -72,6 +71,15 @@ function fit(profile, n, soft, quick) {
   return got;
 }
 
+// How many times light and dark change along the code. Ripples smaller than an eighth of the full range do not count.
+function edges(profile) {
+  let low = Infinity, high = -Infinity; for (const v of profile) { if (v < low) low = v; if (v > high) high = v; }
+  const enough = (high - low) / 8; let n = 0, up = true, turn = profile[0];
+  for (const v of profile) { if (up ? v > turn : v < turn) turn = v; else if (Math.abs(v - turn) > enough) { n++; up = !up; turn = v; } }
+  return n;
+}
+const changes = (pattern) => { let n = 0; for (let i = STEP; i < pattern.length; i += STEP) if (pattern[i] !== pattern[i - STEP]) n++; return n; };
+
 const MEAN = 0.94, WORST = 0.78; // measured on 8,000 blurred, curved or cut-off pictures: about 1 % of right reads lost
 const fits = (g) => g.mean >= MEAN && g.worst >= WORST;
 // So good that no better one need be looked for, which saves most of the work. Stopping at the first that merely fits let more
@@ -84,14 +92,16 @@ export function matchBars(image, corners, format, text, inverted = false) {
   let ways = drawings(format, text);
   if (!ways.length || ways[0].length > 600 * STEP) return null;
   if (ways.length > 2) {
-    const tried = [];
-    for (const p of ways) { const g = fit(slice(image, corners, 0.5, p.length, inverted).out, p.length, drawing(p)[2], true); if (clear(g)) return { ...g, bars: p.length / STEP }; tried.push({ p, g }); }
+    const tried = [], longest = ways.reduce((a, b) => (b.length > a.length ? b : a)).length, seen = edges(slice(image, corners, 0.5, longest, inverted).out);
+    // Far more or fewer bars than the picture shows: no need to try. (Blur can hide a few.)
+    const near = ways.filter((p) => { const c = changes(p); return c > seen * 0.8 && c < seen * 1.4; }); if (near.length) ways = near;
+    for (const p of ways) { const g = fit(slice(image, corners, 0.5, p.length, inverted).out, p.length, drawing(p, 2), true); if (clear(g)) return { ...g, bars: p.length / STEP }; tried.push({ p, g }); }
     tried.sort((a, b) => b.g.mean - a.g.mean); ways = tried.slice(0, 3).map((x) => x.p);
   }
   let best = { worst: -1, mean: -1 };
   for (const band of [0.5, 0.3, 0.7]) for (const p of ways) {
     const { out } = slice(image, corners, band, p.length, inverted);
-    for (const soft of drawing(p)) { const g = fit(out, p.length, soft); if (g.mean > best.mean) best = { ...g, bars: p.length / STEP }; if (clear(g)) return { ...g, bars: p.length / STEP }; }
+    for (let soft = 0; soft < SOFT.length; soft++) { const g = fit(out, p.length, drawing(p, soft)); if (g.mean > best.mean) best = { ...g, bars: p.length / STEP }; if (clear(g)) return { ...g, bars: p.length / STEP }; }
   }
   return best;
 }

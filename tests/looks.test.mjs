@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import { prepareZXingModule, writeBarcode } from 'zxing-wasm/full';
 import { FLAT, LIVE, codesIn } from '../src/looks.js';
-import { barAngles, turned } from '../src/straighten.js';
+import { barAngles, straightened, turned } from '../src/straighten.js';
 
 await prepareZXingModule({ overrides: { wasmBinary: fs.readFileSync('node_modules/zxing-wasm/dist/full/zxing_full.wasm') }, fireImmediately: true });
 let seed = 5; const R = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -24,7 +24,7 @@ async function picture(text, format, px, deg, tall, blur = 1, W = 720, options =
 }
 const same = (p) => p;
 async function look(image) { // as the live camera does: as it is, then straightened
-  const out = await codesIn(image, same, LIVE, false); for (const a of barAngles(image)) { const t = turned(image, a); out.push(...await codesIn(t.image, t.toSource, FLAT, false)); } return out;
+  const out = await codesIn(image, same, LIVE, false); for (const a of barAngles(image)) { const t = straightened(image, a); out.push(...await codesIn(t.image, t.toSource, FLAT, false)); } return out;
 }
 
 test('tilted barcodes and PDF417 are read, and outlined where they are', async () => {
@@ -51,4 +51,9 @@ test('sharp barcodes are read however large they are in the picture', async () =
 test('pictures without bars give nothing to straighten', () => { const d = new Uint8ClampedArray(400 * 400 * 4).fill(200); assert.deepEqual(barAngles({ data: d, width: 400, height: 400 }), []); });
 test('GS1 barcodes are checked against the picture like any other', async () => {
   for (const text of ['(01)09501101530003(17)271231(10)ABC123', '(00)393123450000000013', '(10)AB12(21)77', '(01)09501101530003(10)12345(21)987654321']) { const got = (await codesIn(await picture(text, 'Code128', 2.5, 0, 60, 1, 960, 'gs1'), same, LIVE, false)).find((c) => c.format === 'Code128'); assert.deepEqual([got?.text, got?.contentType, got?.checked], [text, 'GS1', 'yes']); }
+});
+test('the direction of the bars is found exactly, also in a sharp picture, and small tilted barcodes are read', async () => {
+  let read = 0, most = 0; const tilts = [7, 16, 24, 29, 41, 46, 58, 64, 73, 82];
+  for (const deg of tilts) { const text = withCheck(digits(7)), image = await picture(text, 'EAN8', 2, deg, 50, 0), [a] = barAngles(image); most = Math.max(most, Math.abs(a - deg)); if ((await look(image)).some((c) => c.text === text)) read++; }
+  assert.ok(most < 1, `off by ${most}`); assert.ok(read >= 9, `${read} of ${tilts.length} read`);
 });
